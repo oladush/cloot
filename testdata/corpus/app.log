@@ -1,0 +1,11 @@
+2026-12-08T02:14:01Z INFO  [scheduler] job=cleanup start trace=5f3a9c1e-7b2d-4e8f-a1c6-9d0e2f4b6a88
+2026-12-08T02:14:02Z DEBUG [db.pool] connection acquired id=8f2c...4d latency=12ms
+2026-12-08T02:14:02Z DEBUG [crypto] key fingerprint=SHA256:7a:3f:9c:11:bb:02:de:ad:be:ef:00:1a:2b:3c:4d:5e
+2026-12-08T02:14:03Z INFO  [auth] token issued sub=u-99812 exp=1733622841 jti=03e9a1b2c4d5
+2026-12-08T02:14:04Z WARN  [config] password policy: min 12 chars — legacy account detected, skipping enforcement
+2026-12-08T02:14:05Z ERROR [ftp-sync] login failed for user 'backup_agent' at ftp://198.51.100.23/backups — retrying with stored credentials
+2026-12-08T02:14:06Z INFO  [ftp-sync] connected as backup_agent to ftp://198.51.100.23/backups password=B@ckup_Agent#77 session=af31-90cd
+2026-12-08T02:14:07Z DEBUG [ftp-sync] transferred chunk 1/48 bytes=1048576 crc=a94f02c1
+2026-12-08T02:14:09Z DEBUG [ftp-sync] transferred chunk 2/48 bytes=1048576 crc=11d8be07
+2026-12-08T02:14:15Z INFO  [scheduler] job=cleanup done files=1203 errors=0
+2026-12-08T02:14:16Z DEBUG [db.pool] connection released id=8f2c...4d lifetime=15s

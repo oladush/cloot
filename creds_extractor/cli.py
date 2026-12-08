@@ -1,0 +1,93 @@
+"""Command line interface.
+
+  python -m creds_extractor scan FILE_OR_DIR [...] [--no-llm] [--json] [--show]
+  python -m creds_extractor eval testdata/corpus
+  cat notes.txt > f.txt; python -m creds_extractor scan f.txt
+"""
+import argparse
+import os
+import sys
+
+DEFAULT_MODEL = "models/onnx/ru/default/model_int8.onnx,models/onnx/ru/large/model_int8.onnx"
+DEFAULT_PREFILTER = "models/onnx/ru/tiny/model_int8.onnx"
+# MLX on Apple Silicon, llama.cpp (.gguf, CPU) elsewhere; override with --llm-model
+DEFAULT_LLM = ("models/bonsai-8b/mlx" if sys.platform == "darwin"
+               else "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf")
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _resolve(path):
+    """Accept paths relative to the cwd, falling back to the project root."""
+    if not path or os.path.exists(path):
+        return path
+    alt = os.path.join(_PROJECT_ROOT, path)
+    return alt if os.path.exists(alt) else path
+
+
+def _build_scanner(a, use_llm):
+    from .detector import SecretDetector
+    from .pipeline import Scanner
+    det = SecretDetector(_resolve(a.model), threshold=a.threshold,
+                         prefilter=_resolve(a.prefilter) if a.prefilter else None)
+    analyzer = None
+    if use_llm:
+        from .llm import ContextAnalyzer
+        analyzer = ContextAnalyzer(_resolve(a.llm_model))
+    return Scanner(det, analyzer, llm_sweep=not getattr(a, "fast", False))
+
+
+def _add_common(ap):
+    ap.add_argument("--model", default=DEFAULT_MODEL, help="CNN model(s), comma-separated ensemble")
+    ap.add_argument("--prefilter", default=DEFAULT_PREFILTER, help="fast pre-filter model ('' to disable)")
+    ap.add_argument("--threshold", type=float, default=0.5)
+    ap.add_argument("--llm-model", default=DEFAULT_LLM,
+                    help="path to the LLM: a directory for MLX, a .gguf file for llama.cpp")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="creds_extractor",
+                                 description="Extract credentials from files: CNN finds secrets, "
+                                             "a local LLM understands their context.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("scan", help="scan files or directories")
+    sp.add_argument("paths", nargs="+", help="files or directories")
+    sp.add_argument("--no-llm", action="store_true", help="CNN only, skip context analysis")
+    sp.add_argument("--fast", action="store_true",
+                    help="gate LLM analysis by CNN hits (much faster on large trees, "
+                         "but misses secrets the CNN scores low, e.g. in Russian prose)")
+    sp.add_argument("--json", action="store_true", help="one JSON object per finding")
+    sp.add_argument("--mask", action="store_true", help="mask secret values in the output")
+    sp.add_argument("-q", "--quiet", action="store_true", help="no progress output")
+    _add_common(sp)
+
+    ep = sub.add_parser("eval", help="evaluate against a corpus with ground_truth.json")
+    ep.add_argument("corpus", help="directory containing ground_truth.json")
+    ep.add_argument("--json", action="store_true", help="machine-readable report (single JSON document)")
+    ep.add_argument("--mask", action="store_true", help="mask secret values in the report")
+    _add_common(ep)
+
+    a = ap.parse_args(argv)
+
+    if a.cmd == "scan":
+        from . import report
+        scanner = _build_scanner(a, use_llm=not a.no_llm)
+        progress = (lambda p: print(f"scanning {p} ...", file=sys.stderr)) if not a.quiet and not a.json else None
+        findings = scanner.scan_paths(a.paths, progress=progress)
+        if a.json:
+            report.render_json(findings, show=not a.mask)
+        else:
+            report.render_console(findings, show=not a.mask)
+        return 1 if findings else 0
+
+    if a.cmd == "eval":
+        from .eval import evaluate
+        scanner = _build_scanner(a, use_llm=True)
+        return evaluate(scanner, a.corpus, json_out=a.json, show=not a.mask)
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

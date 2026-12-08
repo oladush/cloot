@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: billing-service
+  datasource:
+    url: jdbc:postgresql://payments-db.internal:5432/billing
+    username: billing_svc
+    password: B!ll1ng#Svc_2026
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+server:
+  port: 8443
+
+logging:
+  level:
+    root: INFO
+    com.example.billing: DEBUG

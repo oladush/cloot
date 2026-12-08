@@ -1,0 +1,13 @@
+# models and caches (downloaded, see README "Установка")
+models/
+.cache/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# os
+.DS_Store

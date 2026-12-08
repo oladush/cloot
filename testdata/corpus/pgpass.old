@@ -1,0 +1,6 @@
+# PostgreSQL password file (~/.pgpass), старая копия
+# формат: hostname:port:database:username:password
+# права должны быть 0600, иначе psql ругнётся
+db-finance.internal:5432:finance:fin_reader:F1n_Re@der_2026
+10.20.5.9:5432:*:pg_maint:M@int_Pg#44
+db-finance.internal:5432:finance_audit:audit_ro:AuD1t_R0#ro

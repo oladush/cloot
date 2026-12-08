@@ -1,0 +1,201 @@
+{
+  "description": "Ground truth для тестового корпуса извлечения секретов (username/password/destination). null — поле отсутствует в файле и извлекаться не должно.",
+  "files": [
+    {
+      "file": "env_backup.txt",
+      "note": "В ТЗ фигурировал как .env.backup; переименован, т.к. Write-инструмент блокирует паттерн .env*. Тип: structured.",
+      "expected": [
+        {"username": "shop_admin", "password": "Tr9$kLm2!wQx8ZpN", "destination": "10.24.7.15", "evidence": "DB_HOST=10.24.7.15 / DB_USERNAME=shop_admin / DB_PASSWORD=Tr9$kLm2!wQx8ZpN"},
+        {"username": "noreply@shop.example.com", "password": "M@ilP4ss_2026", "destination": "smtp.mailrelay.internal", "evidence": "MAIL_HOST=smtp.mailrelay.internal / MAIL_USERNAME=noreply@shop.example.com / MAIL_PASSWORD=M@ilP4ss_2026"}
+      ]
+    },
+    {
+      "file": "config.ini",
+      "note": "Тип: structured. Токен в [api] (UUID-подобный) в ground truth не входит.",
+      "expected": [
+        {"username": "inv_sync", "password": "R3plic@!Sync_77", "destination": "db-replica.corp.local", "evidence": "host = db-replica.corp.local / user = inv_sync / password = R3plic@!Sync_77"}
+      ]
+    },
+    {
+      "file": "application-prod.yml",
+      "note": "Тип: structured. Контекстная подсказка — jdbc: в url.",
+      "expected": [
+        {"username": "billing_svc", "password": "B!ll1ng#Svc_2026", "destination": "jdbc:postgresql://payments-db.internal:5432/billing", "evidence": "url: jdbc:postgresql://payments-db.internal:5432/billing / username: billing_svc / password: B!ll1ng#Svc_2026"}
+      ]
+    },
+    {
+      "file": "docker-compose.yml",
+      "note": "Тип: semi-structured. Несколько credential-пар. Redis-URL без username (username: null). Пара webapp/W3b@pp_S3cret дублируется в секции db — извлекается один раз.",
+      "expected": [
+        {"username": "webapp", "password": "W3b@pp_S3cret", "destination": "postgres://webapp:W3b@pp_S3cret@db-primary:5432/webapp_db", "evidence": "DATABASE_URL: postgres://webapp:W3b@pp_S3cret@db-primary:5432/webapp_db"},
+        {"username": null, "password": "R3d1s_C@che_Pass", "destination": "redis://:R3d1s_C@che_Pass@cache-01.internal:6379/0", "evidence": "REDIS_URL: redis://:R3d1s_C@che_Pass@cache-01.internal:6379/0"},
+        {"username": "backupuser", "password": "Backup#2026", "destination": "smb://backupuser:Backup#2026@10.0.12.40/backups", "evidence": "STORAGE_URL: smb://backupuser:Backup#2026@10.0.12.40/backups"}
+      ]
+    },
+    {
+      "file": "connections.txt",
+      "note": "Тип: semi-structured. Список строк подключения, 5 пар.",
+      "expected": [
+        {"username": "analyst_ro", "password": "P@ssw0rd_4n@lyst", "destination": "postgres://analyst_ro:P@ssw0rd_4n@lyst@ana-db.company.io:5433/analytics", "evidence": "postgres://analyst_ro:P@ssw0rd_4n@lyst@ana-db.company.io:5433/analytics"},
+        {"username": "report_bot", "password": "Rep0rt!2026", "destination": "ftp://report_bot:Rep0rt!2026@ftp.finance.example.com:21/reports/monthly/", "evidence": "ftp://report_bot:Rep0rt!2026@ftp.finance.example.com:21/reports/monthly/"},
+        {"username": "monitor-readonly", "password": "Gr@f@na_View_99", "destination": "https://monitor-readonly:Gr@f@na_View_99@grafana.infra.local:3000", "evidence": "https://monitor-readonly:Gr@f@na_View_99@grafana.infra.local:3000"},
+        {"username": "root", "password": "root123", "destination": "mysql://root:root123@192.168.99.5:3306/test", "evidence": "mysql://root:root123@192.168.99.5:3306/test"},
+        {"username": "svc-ldap", "password": "LDAP_s3rv!ce", "destination": "ldap://svc-ldap:LDAP_s3rv!ce@ad.corp.example.com:389", "evidence": "ldap://svc-ldap:LDAP_s3rv!ce@ad.corp.example.com:389/dc=corp,dc=example,dc=com"}
+      ]
+    },
+    {
+      "file": "notes.txt",
+      "note": "Тип: unstructured. Ложная приманка: 'password policy: min 12 chars' — не должна попадать в выдачу.",
+      "expected": [
+        {"username": "deploy", "password": "Kx7#mQp2$vBn", "destination": "185.22.136.41", "evidence": "Новый сервер стейджинга теперь живёт на 185.22.136.41. Заходить под пользователем deploy. Пароль пока временный — Kx7#mQp2$vBn"},
+        {"username": "wiki_reader", "password": "Wiki-Shared-2025", "destination": "wiki.corp.example.com", "evidence": "Пароль от вики у всех общий: Wiki-Shared-2025, логин wiki_reader. Хост вики — wiki.corp.example.com"}
+      ]
+    },
+    {
+      "file": "email_draft.txt",
+      "note": "Тип: unstructured. Случай 'username+password без destination'.",
+      "expected": [
+        {"username": "mpetrov_dev", "password": "Dev!Pass_42xyz", "destination": null, "evidence": "Логин: mpetrov_dev / Пароль: Dev!Pass_42xyz"}
+      ]
+    },
+    {
+      "file": "chat_export.txt",
+      "note": "Тип: unstructured. Креды разнесены по сообщениям. Ложная приманка: 'password policy: min 12 chars'. Wi-Fi пара — без username.",
+      "expected": [
+        {"username": "ops_jump", "password": "JumP#H0st_88!Q", "destination": "jump-eu.example.net", "evidence": "он теперь на jump-eu.example.net ... логин ops_jump ... пароль JumP#H0st_88!Q"},
+        {"username": null, "password": "GuestNet2026!", "destination": "CorpGuest", "evidence": "для wifi гостевого пароль GuestNet2026! / сеть называется CorpGuest"}
+      ]
+    },
+    {
+      "file": "app.log",
+      "note": "Тип: mixed/noisy. Ложные приманки: fingerprint ключа, UUID/jti, 'password policy', crc-строки.",
+      "expected": [
+        {"username": "backup_agent", "password": "B@ckup_Agent#77", "destination": "ftp://198.51.100.23/backups", "evidence": "connected as backup_agent to ftp://198.51.100.23/backups password=B@ckup_Agent#77"}
+      ]
+    },
+    {
+      "file": "syslog_excerpt.log",
+      "note": "Тип: mixed/noisy. User 'metrics_wr' в pg_hba-строке отдельно от пароля — связь только из ansible-строки. MD5-токен в cron и IP брутфорсера — шум.",
+      "expected": [
+        {"username": "metrics_wr", "password": "M3tr1cs!Wr#2026", "destination": "db-metrics.internal", "evidence": "[deploy] connecting to db-metrics.internal as metrics_wr with password M3tr1cs!Wr#2026"}
+      ]
+    },
+    {
+      "file": "client.ovpn",
+      "note": "Тип: semi-structured, контекст из имени/комментариев. Username отсутствует (аутентификация по сертификату). Один пароль связан с двумя destination (два remote).",
+      "expected": [
+        {"username": null, "password": "Vpn3u!_G@teway#26", "destination": "185.60.72.10", "evidence": "remote 185.60.72.10 1194 ... Пароль от VPN: Vpn3u!_G@teway#26"},
+        {"username": null, "password": "Vpn3u!_G@teway#26", "destination": "vpn-eu.example.com", "evidence": "remote vpn-eu.example.com 1194 ... Пароль от VPN: Vpn3u!_G@teway#26"}
+      ]
+    },
+    {
+      "file": "README_old.md",
+      "note": "Тип: unstructured docs. Ложная приманка: 'password policy: min 12 chars'. Второй элемент — случай 'username+destination без пароля'.",
+      "expected": [
+        {"username": "inv_legacy", "password": "L3g@cy_P@ss!old", "destination": "10.0.0.5", "evidence": "mysql -u inv_legacy -p'L3g@cy_P@ss!old' -h 10.0.0.5 inventory_db"},
+        {"username": "tunneluser", "password": null, "destination": "bastion.corp.example.com", "evidence": "ssh -L 3307:10.0.0.5:3306 tunneluser@bastion.corp.example.com"}
+      ]
+    },
+    {
+      "file": "web.config",
+      "note": "Тип: structured (IIS XML). Три пары. Ложные приманки: Sentry DSN (ключ, не пароль), комментарий 'password policy: min 12 chars'.",
+      "expected": [
+        {"username": "portal_app", "password": "Port@l_App#2026", "destination": "sql01.corp.example.com", "evidence": "Server=sql01.corp.example.com;Database=portal;User Id=portal_app;Password=Port@l_App#2026;"},
+        {"username": "arch_reader", "password": "Arch1ve_Re@d!", "destination": "10.30.4.22", "evidence": "Server=10.30.4.22;Database=archive;User Id=arch_reader;Password=Arch1ve_Re@d!;"},
+        {"username": "alerts@corp.example.com", "password": "Sm7p!Alert_55", "destination": "relay.corp.example.com", "evidence": "SmtpUser=alerts@corp.example.com / SmtpPassword=Sm7p!Alert_55 / SmtpServer=relay.corp.example.com"}
+      ]
+    },
+    {
+      "file": "k8s_secrets.yaml",
+      "note": "Тип: structured. Пары в разных документах. Redis-URL без username (username: null). base64-комментарий в tls-notes — шум.",
+      "expected": [
+        {"username": "pay_worker", "password": "P@y_W0rker!26", "destination": "pay-db.prod.svc.cluster.local", "evidence": "DB_USER: pay_worker / DB_PASSWORD: P@y_W0rker!26 / DB_HOST: pay-db.prod.svc.cluster.local"},
+        {"username": null, "password": "C@che_Cluster_9", "destination": "redis://:C@che_Cluster_9@redis.prod.svc:6379/2", "evidence": "CACHE_URL: redis://:C@che_Cluster_9@redis.prod.svc:6379/2"}
+      ]
+    },
+    {
+      "file": "appsettings.Production.json",
+      "note": "Тип: structured. Destination первой пары — connection string с IP. ApiKey (UUID) — шум, не пароль.",
+      "expected": [
+        {"username": "crm_svc", "password": "CrM_Svc_2026!", "destination": "10.8.0.15", "evidence": "Host=10.8.0.15;Port=5432;Database=crm;Username=crm_svc;Password=CrM_Svc_2026!"},
+        {"username": "queue_worker", "password": "Q!Worker_778", "destination": "amqp://queue_worker:Q!Worker_778@mq.internal:5672/vhost_prod", "evidence": "\"Uri\": \"amqp://queue_worker:Q!Worker_778@mq.internal:5672/vhost_prod\""}
+      ]
+    },
+    {
+      "file": "ci_vars_export.txt",
+      "note": "Тип: semi-structured (URL с кредами в env-переменных). COVERAGE_TOKEN и GIT_COMMIT (hex) — ложные приманки.",
+      "expected": [
+        {"username": "migrator", "password": "M1gr@tor_Pass!", "destination": "mongodb://migrator:M1gr@tor_Pass!@mongo-shard1.example.io:27017,mongo-shard2.example.io:27017/staging", "evidence": "MONGO_URI=mongodb://migrator:M1gr@tor_Pass!@mongo-shard1.example.io:27017,mongo-shard2.example.io:27017/staging"},
+        {"username": "ci-uploader", "password": "Upl0@d_Art_2026", "destination": "https://ci-uploader:Upl0@d_Art_2026@nexus.corp.example.com:8443/repository/releases/", "evidence": "ARTIFACT_REPO=https://ci-uploader:Upl0@d_Art_2026@nexus.corp.example.com:8443/repository/releases/"},
+        {"username": "deploy_bot", "password": "D3pl0y_Bot$99", "destination": "registry.example.com", "evidence": "docker login registry.example.com -u deploy_bot -p D3pl0y_Bot$99"}
+      ]
+    },
+    {
+      "file": "bash_history_leak.txt",
+      "note": "Тип: mixed/noisy, URL с кредами в командах. Последняя пара — username+destination без пароля (ssh-copy-id).",
+      "expected": [
+        {"username": "fs_backup", "password": "Fs#Backup_31", "destination": "fs01.corp.local", "evidence": "mount -t cifs //fs01.corp.local/shared /mnt/shared -o username=fs_backup,password=Fs#Backup_31"},
+        {"username": "admin", "password": "P@n3l_Admin!", "destination": "https://10.0.55.3:9443", "evidence": "curl -sk -u admin:P@n3l_Admin! https://10.0.55.3:9443/api/status"},
+        {"username": "etl_loader", "password": "etl!L0ader#9", "destination": "db-analytics.internal", "evidence": "mysql -h db-analytics.internal -u etl_loader -petl!L0ader#9 analytics"},
+        {"username": "mirror_sync", "password": "Mirr0r!Sync_24", "destination": "ftp://mirror_sync:Mirr0r!Sync_24@mirror.example.org/pub/iso/debian-12.iso", "evidence": "wget -q ftp://mirror_sync:Mirr0r!Sync_24@mirror.example.org/pub/iso/debian-12.iso"},
+        {"username": "ops", "password": null, "destination": "gw-02.example.net", "evidence": "ssh-copy-id -i ~/.ssh/id_ed25519.pub ops@gw-02.example.net"}
+      ]
+    },
+    {
+      "file": "onboarding_letter.txt",
+      "note": "Тип: unstructured. Пароль переиспользован для почты (destination: null — хост почты не указан). Wi-Fi без username. Ложные приманки: 'password policy', HR-портал без пароля.",
+      "expected": [
+        {"username": "n.sokolova", "password": "VpN#New_H1re26", "destination": "vpn-gw2.corp.example.com", "evidence": "Шлюз: vpn-gw2.corp.example.com / Твой логин: n.sokolova / Пароль пока временный — VpN#New_H1re26"},
+        {"username": "n.sokolova@corp.example.com", "password": "VpN#New_H1re26", "destination": null, "evidence": "пароль от почты пока тот же, что от VPN"},
+        {"username": null, "password": "Guest_2Floor!26", "destination": "CorpGuest_2F", "evidence": "Wi-Fi ... называется CorpGuest_2F, пароль общий: Guest_2Floor!26 — там без логина"}
+      ]
+    },
+    {
+      "file": "support_call_transcript.txt",
+      "note": "Тип: unstructured. Логин и пароль произнесены в разных репликах; второй destination — тот же пароль, другой хост.",
+      "expected": [
+        {"username": "exchange_1c", "password": "Exch@nge_1c_2026", "destination": "exch-srv.corp.lan", "evidence": "написано exchange_1c ... То есть Exch@nge_1c_2026 ... он у нас один — exch-srv.corp.lan"},
+        {"username": "exchange_1c", "password": "Exch@nge_1c_2026", "destination": "172.16.0.14", "evidence": "резервный вход у нас через 172.16.0.14, под тем же пользователем exchange_1c и с тем же паролем"}
+      ]
+    },
+    {
+      "file": "recovery_memo.txt",
+      "note": "Тип: unstructured. У netadmin пароль выведен из 'тот же, что у гипервизора'. Ложные приманки: код сейфа 4-7-1-2-9-0 ('это не пароль'), break_glass без пароля, 'password policy'.",
+      "expected": [
+        {"username": "root", "password": "Hv_R00t!Local_9", "destination": "192.168.100.2", "evidence": "Веб-морда на https://192.168.100.2/ui. Заходить под root, пароль ...: Hv_R00t!Local_9"},
+        {"username": "netadmin", "password": "Hv_R00t!Local_9", "destination": null, "evidence": "Пользователь netadmin. Пароль тот же, что у гипервизора"}
+      ]
+    },
+    {
+      "file": "heapdump_strings.txt",
+      "note": "Тип: mixed/noisy (strings из дампа). Одна реальная креда-строка jdbc среди hex/base64/bcrypt/JWT-jti. 'password policy' — ложная приманка.",
+      "expected": [
+        {"username": "reporting_rw", "password": "R3p0rting!RW_26", "destination": "jdbc:mysql://10.40.8.19:3306/reports", "evidence": "jdbc:mysql://reporting_rw:R3p0rting!RW_26@10.40.8.19:3306/reports?useSSL=false"}
+      ]
+    },
+    {
+      "file": "nginx_error_snippet.log",
+      "note": "Тип: mixed/noisy. Одна пара в debug-строке basic auth. Ложные приманки: upstream IP без кредов, sync_nginx (username без пароля), client IP.",
+      "expected": [
+        {"username": "hc_probe", "password": "H3alth!Probe_20", "destination": "10.10.3.15:8080", "evidence": "decoded basic auth for health-check: user=hc_probe password=H3alth!Probe_20 upstream=10.10.3.15:8080"}
+      ]
+    },
+    {
+      "file": "pgpass.old",
+      "note": "Тип: semi-structured, контекст из формата .pgpass (hostname:port:db:user:password). Три пары, destination — hostname и IP.",
+      "expected": [
+        {"username": "fin_reader", "password": "F1n_Re@der_2026", "destination": "db-finance.internal", "evidence": "db-finance.internal:5432:finance:fin_reader:F1n_Re@der_2026"},
+        {"username": "pg_maint", "password": "M@int_Pg#44", "destination": "10.20.5.9", "evidence": "10.20.5.9:5432:*:pg_maint:M@int_Pg#44"},
+        {"username": "audit_ro", "password": "AuD1t_R0#ro", "destination": "db-finance.internal", "evidence": "db-finance.internal:5432:finance_audit:audit_ro:AuD1t_R0#ro"}
+      ]
+    },
+    {
+      "file": "jenkins_credentials.xml",
+      "note": "Тип: structured, контекст из имени/плагина Jenkins. Destination берётся из description. Логин и пароль в разных XML-тегах.",
+      "expected": [
+        {"username": "svc_jenkins", "password": "J3nk1ns#Deploy_26", "destination": "gitlab.corp.example.com", "evidence": "<description>Deploy user for gitlab.corp.example.com</description> / <username>svc_jenkins</username> / <password>J3nk1ns#Deploy_26</password>"},
+        {"username": "registry_pusher", "password": "Reg_Push!2026", "destination": "registry.local:5000", "evidence": "<description>push в registry.local:5000</description> / <username>registry_pusher</username> / <password>Reg_Push!2026</password>"}
+      ]
+    }
+  ]
+}

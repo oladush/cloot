@@ -1,0 +1,11 @@
+ls -la /var/www
+df -h
+mount -t cifs //fs01.corp.local/shared /mnt/shared -o username=fs_backup,password=Fs#Backup_31
+curl -sk -u admin:P@n3l_Admin! https://10.0.55.3:9443/api/status
+history | grep -i pass   # потом почистить!!
+ssh-copy-id -i ~/.ssh/id_ed25519.pub ops@gw-02.example.net
+mysql -h db-analytics.internal -u etl_loader -petl!L0ader#9 analytics -e "show tables;"
+tail -f /var/log/syslog
+wget -q ftp://mirror_sync:Mirr0r!Sync_24@mirror.example.org/pub/iso/debian-12.iso
+htop
+exit

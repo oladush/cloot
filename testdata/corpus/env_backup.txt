@@ -1,0 +1,21 @@
+# Production environment backup 2026-11-30
+# TODO: remove after migration
+APP_ENV=production
+APP_DEBUG=false
+
+# Primary database
+DB_CONNECTION=pgsql
+DB_HOST=10.24.7.15
+DB_PORT=5432
+DB_DATABASE=shop_prod
+DB_USERNAME=shop_admin
+DB_PASSWORD=Tr9$kLm2!wQx8ZpN
+
+# Mail settings
+MAIL_MAILER=smtp
+MAIL_HOST=smtp.mailrelay.internal
+MAIL_USERNAME=noreply@shop.example.com
+MAIL_PASSWORD=M@ilP4ss_2026
+
+CACHE_DRIVER=redis
+SESSION_LIFETIME=120

@@ -1,0 +1,116 @@
+# creds_extractor
+
+Извлекает учётные данные из файлов, **понимая контекст**: не просто «строка похожа на пароль»,
+а кто логин, что секрет и куда он подходит (хост, сервис, строка подключения).
+
+Гибридный пайплайн:
+
+1. **CNN** ([bardsai/password-detector](https://huggingface.co/bardsai/password-detector),
+   байтовая, ONNX int8, 0.7 МБ), **дообученная на русском контексте** (см. `train/`) —
+   быстро находит и оценивает секретоподобные строки.
+2. **LLM** ([Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit), 1-бит,
+   локально: MLX на Apple Silicon, [llama.cpp](https://github.com/abetlen/llama-cpp-python)
+   + GGUF на Linux/CPU) — читает файл и связывает секреты в структурированные находки:
+   `username / secret / destination / kind`. Отсекает плейсхолдеры и `os.environ`-ссылки,
+   справляется с русской прозой, где CNN слепнет.
+3. **Детерминированный разбор** — строки подключения (`scheme://user:pass@host`, включая `@`
+   внутри пароля), `ssh user@host` без пароля, `remote`-хосты OpenVPN-профилей парсятся кодом,
+   а не моделью.
+4. **Валидация** — каждое значение от LLM проверяется: секрет обязан дословно встречаться
+   в файле, логин «прилипает» к ближайшему токену текста, выдуманные destination отбрасываются,
+   оборванные хвосты паролей (`GuestNet2026` → `GuestNet2026!`) достраиваются через CNN.
+
+## Установка
+
+```bash
+pip install -r requirements.txt
+huggingface-cli download bardsai/password-detector --local-dir models --include "onnx/*"
+# LLM, один из вариантов (бэкенд выбирается по пути: каталог = MLX, .gguf = llama.cpp):
+huggingface-cli download prism-ml/Bonsai-8B-mlx-1bit --local-dir models/bonsai-8b/mlx        # macOS / MLX (дефолт на darwin)
+huggingface-cli download prism-ml/Bonsai-1.7B-gguf Bonsai-1.7B-Q1_0.gguf --local-dir models/bonsai-1.7b  # Linux / llama.cpp (дефолт)
+huggingface-cli download prism-ml/Bonsai-8B-gguf Bonsai-8B.gguf --local-dir models/bonsai-8b  # Linux, качественный вариант (--llm-model)
+```
+
+## Использование
+
+```bash
+# сканирование файлов/директорий
+python -m creds_extractor scan path/to/loot/
+
+# JSONL-вывод, маскировка значений, без LLM (только CNN, очень быстро)
+python -m creds_extractor scan loot/ --json
+python -m creds_extractor scan loot/ --mask
+python -m creds_extractor scan big_repo/ --no-llm
+
+# быстрый режим с LLM: анализировать только чанки, где CNN что-то нашла
+python -m creds_extractor scan loot/ --fast
+
+# оценка качества по корпусу с ground_truth.json
+python -m creds_extractor eval testdata/corpus
+# то же в машиночитаемом виде (один JSON-документ: пофайловые результаты + сводка)
+python -m creds_extractor eval testdata/corpus --json
+```
+
+Пример вывода:
+
+```
+testdata/corpus/config.ini:10  [cnn+llm 1.00]  password
+    user: inv_sync   secret: R3plic@!Sync_77   dest: db-replica.corp.local
+    MySQL password for replica host
+```
+
+Коды выхода `scan`: `1` — найдено, `0` — чисто. Полезные флаги: `--threshold`,
+`--model`, `--prefilter`, `--llm-model` (см. `--help`).
+
+## Качество (testdata/corpus, 23 эталонные записи)
+
+| метрика | результат |
+|---|---|
+| пароли найдены | 23/23 |
+| логины верны | 23/23 |
+| destination верен | 22/23 |
+| лишние находки | 0 |
+
+Полный прогон корпуса (12 файлов) с LLM — ~35 с на Apple Silicon; `--no-llm` — доли секунды.
+
+## Дообучение CNN на русский (`train/`)
+
+Оригинальная модель обучалась на en/pl/de/es/fr и ставила паролям в русской прозе ~0.0001.
+Модель байтовая, токенизатора нет, поэтому достаточно дообучить на синтетике:
+
+```bash
+pip install torch onnx
+python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/ru/{tiny,default,large}/
+```
+
+`train/gen_data.py` генерирует документы с точными спанами секретов: русские позитивы
+(заметки, чаты, конфиги с русскими комментариями), негативы-ловушки (password policy,
+плейсхолдеры, env-ссылки, логи с timestamp/uuid/jti) и английскую подмесь против забывания.
+Дообучение идёт из чекпоинтов `models/onnx/*/model.pt` (LR 1e-4, лучшая эпоха по min(F1_ru, F1_en)),
+экспорт — fp32 ONNX + dynamic int8, формат идентичен оригиналу.
+
+Результат (val F1@0.5, синтетика): ru 0.43 → 1.00, en 0.99 → 1.00. На корпусе: русские
+файлы (`notes.txt`, `chat_export.txt`, `client.ovpn`) теперь находятся самой CNN
+(`cnn+llm 1.00` вместо `llm 0.00`), ложных срабатываний на логах нет. Дефолтные модели
+в CLI — дообученные (`models/onnx/ru/`); оригиналы остались в `models/onnx/{tiny,default,large}/`
+и включаются флагами `--model` / `--prefilter`.
+
+## Ограничения
+
+- LLM-стадия: на Apple Silicon — Bonsai-8B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
+  (дефолты можно переопределить флагом `--llm-model`). Без LLM работает `--no-llm` (только CNN, без контекста).
+- Выбор LLM на CPU — скорость против качества (тестовый корпус, 52 эталонные пары):
+  [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (дефолт) — 59 с, 42/52;
+  [Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf) (`--llm-model models/bonsai-8b/Bonsai-8B.gguf`) —
+  203 с, 47/52, в основном за счёт лучшей привязки destination.
+  Vanilla Qwen3-1.7B без thinking для этой задачи не подходит (22/52).
+- Файлы больше 2 МБ пропускаются; бинарные файлы пропускаются.
+- `--fast` пропускает чанки без CNN-хитов — после дообучения на русском это уже безопасно
+  для корпуса, но на незнакомых форматах полный sweep надёжнее.
+- Один и тот же пароль у двух разных логинов с совпадающим префиксом может слиться в одну находку
+  (эвристика дедупликации).
+
+## Благодарности
+
+CNN-модели и идея кандидатного скоринга — [bardsai/password-detector](https://huggingface.co/bardsai/password-detector) (Apache-2.0).
+LLM — [Prism ML Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit).

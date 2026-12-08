@@ -1,0 +1,11 @@
+# Экспорт переменных CI, job #48211, 2026-11-30 18:22 UTC
+# ВНИМАНИЕ: файл временный, удалить после отладки
+
+MONGO_URI=mongodb://migrator:M1gr@tor_Pass!@mongo-shard1.example.io:27017,mongo-shard2.example.io:27017/staging
+ARTIFACT_REPO=https://ci-uploader:Upl0@d_Art_2026@nexus.corp.example.com:8443/repository/releases/
+REGISTRY_CMD=docker login registry.example.com -u deploy_bot -p D3pl0y_Bot$99
+COVERAGE_TOKEN=5f8a2c94e1b7d309a6c4f1e8b2d7a905c3e6f1b4
+GIT_COMMIT=3fa9b21cc84e01d7aa52f0e19c33bd8e
+RUNNER_TAG=linux-x64-prod-07
+BUILD_CAUSE=manual by a.volkov
+NODE_OPTIONS=--max-old-space-size=4096

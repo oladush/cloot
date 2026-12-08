@@ -1,0 +1,8 @@
+2026/12/03 14:02:11 [error] 881#881: *104523 upstream timed out (110: Connection timed out) while reading response header from upstream, client: 203.0.113.77, server: api.example.com, request: "GET /v1/orders HTTP/1.1", upstream: "http://10.10.3.14:8080/v1/orders"
+2026/12/03 14:02:12 [warn] 881#881: *104524 an upstream response is buffered to a temporary file /var/lib/nginx/proxy/1/05/0000000451
+2026/12/03 14:03:40 [error] 881#881: *104530 open() "/usr/share/nginx/html/favicon.ico" failed (2: No such file or directory), client: 203.0.113.77
+2026/12/03 14:05:01 [notice] 881#881: *104551 debug: decoded basic auth for health-check: user=hc_probe password=H3alth!Probe_20 upstream=10.10.3.15:8080
+2026/12/03 14:05:02 [error] 881#881: *104552 connect() failed (111: Connection refused) while connecting to upstream, upstream: "http://10.10.3.16:8080/health"
+2026/12/03 14:07:44 [crit] 881#881: *104600 SSL_do_handshake() failed (SSL: error:0A00006C:SSL routines::bad key share) client: 198.51.100.201
+2026/12/03 14:09:12 [error] 881#881: *104611 open() "/etc/nginx/.htpasswd_sync" failed (2: No such file or directory), sync user sync_nginx will retry
+2026/12/03 14:11:03 [warn] 881#881: *104640 an upstream response is buffered to a temporary file /var/lib/nginx/proxy/2/07/0000000472

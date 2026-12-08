@@ -1,0 +1,16 @@
+$ strings -n 8 core_dump.bin | head -30
+java/lang/String
+org/apache/tomcat/util/net/NioEndpoint
+6f2b9c41a7d3e805f1c2a9b4d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6
+Ljavax/crypto/SecretKey;
+password policy: min 12 chars
+jdbc:mysql://reporting_rw:R3p0rting!RW_26@10.40.8.19:3306/reports?useSSL=false
+sun.nio.ch.EPollArrayWrapper
+MTExMS0yMjIyLTMzMzM=
+0x7f3a9c2e1b48
+org/springframework/security/crypto/bcrypt/BCryptPasswordEncoder
+Cannot decode hash: $2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
+com/zaxxer/hikari/pool/HikariPool
+aGVsbG8td29ybGQtdGhpcy1pcy1ub3QtcGFzc3dvcmQ=
+jdk/internal/misc/Unsafe
+Session expired for jti=7c9e6679-7425-40de-944b-e07fc1f90ae7

@@ -1,0 +1,16 @@
+Список подключений для настройки DataGrip (актуально на декабрь 2026)
+
+1) Продуктовая аналитика:
+   postgres://analyst_ro:P@ssw0rd_4n@lyst@ana-db.company.io:5433/analytics
+
+2) FTP с отчётами для бухгалтерии:
+   ftp://report_bot:Rep0rt!2026@ftp.finance.example.com:21/reports/monthly/
+
+3) Мониторинг (только чтение):
+   https://monitor-readonly:Gr@f@na_View_99@grafana.infra.local:3000
+
+4) Тестовый стенд (пароль слабый, попросили сменить):
+   mysql://root:root123@192.168.99.5:3306/test
+
+5) LDAP для интеграции с AD:
+   ldap://svc-ldap:LDAP_s3rv!ce@ad.corp.example.com:389/dc=corp,dc=example,dc=com
