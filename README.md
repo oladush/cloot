@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/logo.svg" width="110" alt="cloot logo">
+  <img src="assets/logo.png" width="320" alt="cloot logo">
   <h1>cloot</h1>
   <p><b>c</b>reds + <b>loot</b> — contextual credential extraction from files</p>
   <p>
