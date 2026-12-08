@@ -61,6 +61,8 @@ def secret_at(path, e):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm", action="store_true", help="enable the LLM stage (slow on CPU)")
+    ap.add_argument("--sweep", action="store_true", help="LLM on every chunk (old recall-first mode)")
+    ap.add_argument("--keep-cnn", action="store_true", help="keep CNN hits the LLM did not confirm")
     ap.add_argument("--limit", type=int, help="scan only N files (smoke test)")
     ap.add_argument("--data", default=os.path.join(CREDDATA, "data"))
     ap.add_argument("--meta", default=os.path.join(CREDDATA, "meta"))
@@ -80,7 +82,7 @@ def main():
         from cloot.llm import ContextAnalyzer
         analyzer = ContextAnalyzer(_resolve(DEFAULT_LLM))
     scanner = Scanner(SecretDetector(_resolve(DEFAULT_MODEL), prefilter=_resolve(DEFAULT_PREFILTER)),
-                      analyzer)
+                      analyzer, llm_sweep=a.sweep, keep_cnn=a.keep_cnn)
 
     n_expected = n_exact = n_line = n_extra = n_scanned = 0
     misses = []
@@ -117,6 +119,8 @@ def main():
         "line_hits": n_line,
         "extra_findings": n_extra,
         "llm": a.llm,
+        "sweep": a.sweep,
+        "keep_cnn": a.keep_cnn,
     }
     if a.json:
         print(json.dumps({"summary": summary, "sample_misses": misses}, ensure_ascii=False, indent=2))

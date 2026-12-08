@@ -34,7 +34,8 @@ def _build_scanner(a, use_llm):
     if use_llm:
         from .llm import ContextAnalyzer
         analyzer = ContextAnalyzer(_resolve(a.llm_model))
-    return Scanner(det, analyzer, llm_sweep=not getattr(a, "fast", False))
+    return Scanner(det, analyzer, llm_sweep=getattr(a, "sweep", False),
+                   keep_cnn=getattr(a, "keep_cnn", False))
 
 
 def _add_common(ap):
@@ -54,9 +55,11 @@ def main(argv=None):
     sp = sub.add_parser("scan", help="scan files or directories")
     sp.add_argument("paths", nargs="+", help="files or directories")
     sp.add_argument("--no-llm", action="store_true", help="CNN only, skip context analysis")
-    sp.add_argument("--fast", action="store_true",
-                    help="gate LLM analysis by CNN hits (much faster on large trees, "
-                         "but misses secrets the CNN scores low, e.g. in Russian prose)")
+    sp.add_argument("--sweep", action="store_true",
+                    help="send every chunk to the LLM instead of gating by CNN hits "
+                         "(recall-first but ~10x slower)")
+    sp.add_argument("--keep-cnn", action="store_true",
+                    help="also report CNN hits the LLM did not confirm (source=cnn)")
     sp.add_argument("--json", action="store_true", help="one JSON object per finding")
     sp.add_argument("--mask", action="store_true", help="mask secret values in the output")
     sp.add_argument("-q", "--quiet", action="store_true", help="no progress output")

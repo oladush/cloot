@@ -42,6 +42,7 @@ SKIP_EXT = {".po", ".pot", ".mo", ".gguf", ".onnx", ".pt", ".safetensors", ".bin
 
 CHUNK_CHARS = 6000
 CHUNK_OVERLAP = 400
+GATE_WIN = 600  # chars of context around a CNN hit sent to the LLM in gated mode
 
 
 @dataclass
@@ -122,16 +123,41 @@ def _extend(text, start, end):
     return text[start:end]
 
 
+def _gate_windows(text, hits, covered):
+    """Windows around CNN hits (merged, snapped to line boundaries) — the fragments the LLM
+    actually needs to read. Hits already parsed deterministically don't gate anything."""
+    spans = []
+    for h in hits:
+        if covered(h["start"], h["end"]):
+            continue
+        spans.append([max(0, h["start"] - GATE_WIN), min(len(text), h["end"] + GATE_WIN)])
+    spans.sort()
+    merged = []
+    for s, e in spans:
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    out = []
+    for s, e in merged:
+        nl = text.rfind("\n", 0, s)
+        s = nl + 1 if nl >= 0 else s
+        nl = text.find("\n", e)
+        out.append((s, nl if nl >= 0 else e))
+    return out
+
+
 class Scanner:
-    def __init__(self, detector, analyzer=None, llm_min_cnn=0.05, llm_sweep=True):
-        """llm_min_cnn: with llm_sweep off, chunks are sent to the LLM only when the CNN flagged
-        something at or above this (low) bar in them. Note the CNN was not trained on Russian
-        prose and scores real passwords there near zero, so the gated mode can miss them.
-        llm_sweep: send every chunk to the LLM regardless of CNN hits (default: recall first)."""
+    def __init__(self, detector, analyzer=None, llm_min_cnn=0.05, llm_sweep=False, keep_cnn=False):
+        """The CNN is the prefilter: it finds leaked-secret candidates, the LLM only reads the
+        context around them. llm_min_cnn: CNN score at which a hit gates its context window
+        into the LLM. llm_sweep: send every chunk to the LLM instead (slow, recall-first).
+        keep_cnn: also report CNN hits the LLM did not confirm (source "cnn")."""
         self.det = detector
         self.analyzer = analyzer
         self.llm_min_cnn = llm_min_cnn
         self.llm_sweep = llm_sweep
+        self.keep_cnn = keep_cnn
 
     def scan_paths(self, paths, progress=None):
         findings = []
@@ -146,7 +172,7 @@ class Scanner:
 
     def scan_text(self, text, path="<text>"):
         line_starts = [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]
-        hits = self.det.scan(text)
+        hits = self.det.scan(text, threshold=self.llm_min_cnn if self.analyzer else None)
         if self.analyzer is None:
             return [Finding(path, _line_of(line_starts, h["start"]), h["value"], h["type"],
                             round(h["score"], 3), "cnn") for h in hits]
@@ -194,11 +220,11 @@ class Scanner:
                             0.0, "ssh", m.group("u"), m.group("h"),
                             "login without password (key-based auth?)"))
 
-        for off, frag in chunk_text(text):
-            frag_hits = [h for h in hits
-                         if off <= h["start"] < off + len(frag) and h["score"] >= self.llm_min_cnn]
-            if not frag_hits and not self.llm_sweep:
-                continue  # CNN saw nothing here; other chunks cover the file
+        windows = ([(off, off + len(frag)) for off, frag in chunk_text(text)] if self.llm_sweep
+                   else _gate_windows(text, hits, covered))
+        for wstart, wend in windows:
+            frag = text[wstart:wend]
+            frag_hits = [h for h in hits if wstart <= h["start"] < wend]
             entries = self.analyzer.analyze(frag, [h["value"] for h in frag_hits])
             by_value = {h["value"]: h for h in hits}
 
@@ -211,7 +237,9 @@ class Scanner:
             for e in entries:
                 secret = e["secret"]
                 anchor = secret or e["username"]
-                pos = text.find(anchor) if anchor else -1
+                pos = text.find(anchor, wstart, wend) if anchor else -1
+                if pos < 0 and anchor:
+                    pos = text.find(anchor)
                 if pos < 0:
                     continue  # hallucinated value, not in the file
                 if secret and covered(pos, pos + len(secret)):
@@ -234,6 +262,16 @@ class Scanner:
                     score, source = 0.0, "llm"
                 add(Finding(path, _line_of(line_starts, pos), secret, e["kind"],
                             round(score, 3), source, username, dest, e["description"]))
+
+        if self.keep_cnn:
+            strong = [h for h in hits if h["score"] >= self.det.threshold]
+            for h in strong:
+                if covered(h["start"], h["end"]):
+                    continue
+                if any(f.secret == h["value"] for f in out):
+                    continue
+                add(Finding(path, _line_of(line_starts, h["start"]), h["value"], h["type"],
+                            round(h["score"], 3), "cnn", None, None, "not confirmed by LLM"))
 
         # OpenVPN-style configs: every `remote HOST` line is a destination of the shared secret
         remotes = [m.group("h") for m in _OVPN_REMOTE.finditer(text)]

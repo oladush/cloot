@@ -53,8 +53,11 @@ python -m cloot scan loot/ --json
 python -m cloot scan loot/ --mask
 python -m cloot scan big_repo/ --no-llm
 
-# быстрый режим с LLM: анализировать только чанки, где CNN что-то нашла
-python -m cloot scan loot/ --fast
+# LLM по умолчанию читает только окна вокруг CNN-находок (CNN — префильтр).
+# Полный проход LLM по всем чанкам (recall-first, ~10x медленнее):
+python -m cloot scan loot/ --sweep
+# добавить в выдачу CNN-находки, которые LLM не подтвердила (source=cnn):
+python -m cloot scan loot/ --keep-cnn
 
 # оценка качества по корпусу с ground_truth.json
 python -m cloot eval testdata/corpus
@@ -140,8 +143,8 @@ python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/
   203 с, 47/52, в основном за счёт лучшей привязки destination.
   Vanilla Qwen3-1.7B без thinking для этой задачи не подходит (22/52).
 - Файлы больше 2 МБ пропускаются; бинарные файлы пропускаются.
-- `--fast` пропускает чанки без CNN-хитов — после дообучения на русском это уже безопасно
-  для корпуса, но на незнакомых форматах полный sweep надёжнее.
+- LLM читает только окна ±600 символов вокруг CNN-находок (CNN — префильтр). Секрет, который
+  CNN оценила ниже 0.05, до LLM не доходит; `--sweep` отключает гейтинг (recall-first, медленно).
 - Один и тот же пароль у двух разных логинов с совпадающим префиксом может слиться в одну находку
   (эвристика дедупликации).
 
