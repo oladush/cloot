@@ -32,6 +32,7 @@ tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    
 mkdir -p models/bonsai-1.7b
 mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, дефолт на Linux/CPU
 tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # LLM, дефолт на macOS (MLX)
+tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # macOS, быстрый вариант (23 с vs 74 с на корпусе)
 mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
   { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # опционально: качественный CPU-вариант
 ```
@@ -40,7 +41,8 @@ mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
 `https://github.com/oladush/cloot/releases/download/models-v1/<имя_файла>`
 (бэкенд LLM выбирается по пути: каталог = MLX, `.gguf` = llama.cpp; см. `--llm-model`).
 Альтернатива релизу — скачать веса напрямую с HuggingFace (`bardsai/password-detector`,
-`prism-ml/Bonsai-8B-mlx-1bit`, `prism-ml/Bonsai-1.7B-gguf`, `prism-ml/Bonsai-8B-gguf`).
+`prism-ml/Bonsai-8B-mlx-1bit`, `prism-ml/Bonsai-1.7B-mlx-1bit`, `prism-ml/Bonsai-1.7B-gguf`,
+`prism-ml/Bonsai-8B-gguf`).
 
 ## Использование
 
@@ -152,10 +154,12 @@ python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/
 
 - LLM-стадия: на Apple Silicon — Bonsai-8B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
   (дефолты можно переопределить флагом `--llm-model`). Без LLM работает `--no-llm` (только CNN, без контекста).
-- Выбор LLM на CPU — скорость против качества (тестовый корпус, 52 эталонные пары):
-  [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (дефолт) — 59 с, 42/52;
-  [Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-gguf) (`--llm-model models/bonsai-8b/Bonsai-8B.gguf`) —
-  203 с, 47/52, в основном за счёт лучшей привязки destination.
+- Выбор LLM — скорость против качества (тестовый корпус, 52 эталонные пары):
+  [Bonsai-8B MLX](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) (дефолт на macOS) — 74 с, 47/52;
+  [Bonsai-1.7B MLX](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) — 23 с, 41/52;
+  [Bonsai-1.7B gguf](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (дефолт на Linux/CPU) — 59 с, 42/52;
+  [Bonsai-8B gguf](https://huggingface.co/prism-ml/Bonsai-8B-gguf) — 203 с, 47/52.
+  Просадка 1.7B — в основном привязка destination. Переключение: `--llm-model` или `cloot.toml`.
   Vanilla Qwen3-1.7B без thinking для этой задачи не подходит (22/52).
 - Файлы больше 2 МБ пропускаются; бинарные файлы пропускаются.
 - LLM читает только окна ±600 символов вокруг CNN-находок (CNN — префильтр). Секрет, который
