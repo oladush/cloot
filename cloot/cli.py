@@ -74,10 +74,18 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.cmd == "scan":
-        from . import report
+        from . import __version__, report, ui
+        if not a.json:
+            ui.banner(__version__)
         scanner = _build_scanner(a, use_llm=not a.no_llm)
-        progress = (lambda p: print(f"scanning {p} ...", file=sys.stderr)) if not a.quiet and not a.json else None
-        findings = scanner.scan_paths(a.paths, progress=progress)
+        if not a.quiet and not a.json and ui.console.is_terminal:
+            with ui.progress() as prog:
+                task = prog.add_task("", file="")
+                findings = scanner.scan_paths(a.paths, progress=lambda p: prog.update(task, file=p))
+        else:
+            progress = (lambda p: print(f"scanning {p} ...", file=sys.stderr)) \
+                if not a.quiet and not a.json else None
+            findings = scanner.scan_paths(a.paths, progress=progress)
         if a.json:
             report.render_json(findings, show=not a.mask)
         else:
@@ -85,6 +93,9 @@ def main(argv=None):
         return 1 if findings else 0
 
     if a.cmd == "eval":
+        from . import __version__, ui
+        if not a.json:
+            ui.banner(__version__)
         from .eval import evaluate
         scanner = _build_scanner(a, use_llm=True)
         return evaluate(scanner, a.corpus, json_out=a.json, show=not a.mask)

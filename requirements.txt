@@ -1,5 +1,6 @@
 numpy
 onnxruntime>=1.17
+rich>=13
 # LLM context analysis, pick one backend:
 # - macOS (Apple Silicon): mlx-lm, model models/bonsai-8b/mlx
 # - Linux/CPU: llama-cpp-python, model models/bonsai-8b/Bonsai-8B.gguf

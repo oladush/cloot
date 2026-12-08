@@ -1,0 +1,87 @@
+"""Terminal UI: banner, styled findings tables, progress. Plain-text fallbacks live in report.py."""
+import sys
+
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.table import Table
+
+console = Console(highlight=False)
+
+BANNER = r"""
+ ▄████████  ▄█        ▄██████▄   ▄██████▄      ███
+███    ███ ███       ███    ███ ███    ███ ▀█████████▄
+███    █▀  ███       ███    ███ ███    ███    ▀███▀▀██
+███        ███       ███    ███ ███    ███     ███   ▀
+███        ███       ███    ███ ███    ███     ███
+███    █▄  ███       ███    ███ ███    ███     ███
+███    ███ ███▌    ▄ ███    ███ ███    ███     ███
+████████▀  █████▄▄██  ▀██████▀   ▀██████▀     ▄████▀
+           ▀
+""".strip("\n")
+
+TAGLINE = "creds + loot · contextual credential extraction"
+
+KIND_STYLE = {"password": "bold red", "api_key": "magenta", "token": "magenta",
+              "private_key": "bold red", "login": "cyan", "generic": "white"}
+SRC_STYLE = {"cnn+llm": "bold green", "llm": "dodger_blue1", "url": "magenta",
+             "ssh": "cyan", "cnn": "yellow"}
+
+
+def banner(version=""):
+    """ASCII banner with a cyan->magenta gradient; only on a real terminal."""
+    if not console.is_terminal:
+        return
+    lines = BANNER.splitlines()
+    n = max(len(lines) - 1, 1)
+    for i, line in enumerate(lines):
+        r, g, b = int(255 * i / n), int(255 * (1 - i / n)), 255
+        console.print(line, style=f"bold #{r:02x}{g:02x}{b:02x}", highlight=False)
+    console.print(f"  {TAGLINE}", style="dim")
+    if version:
+        console.print(f"  v{version}", style="dim italic")
+    console.print()
+
+
+def progress():
+    """Transient spinner showing the file being scanned."""
+    return Progress(SpinnerColumn(style="cyan"),
+                    TextColumn("[bold cyan]scanning"),
+                    TextColumn("[dim]{task.fields[file]}"),
+                    TimeElapsedColumn(),
+                    console=console, transient=True)
+
+
+def findings_table(findings, show=False):
+    """Grouped-by-file panels with one styled table of findings per file."""
+    from .pipeline import mask
+    by_file = {}
+    for f in findings:
+        by_file.setdefault(f.file, []).append(f)
+    for file, fs in by_file.items():
+        t = Table(box=box.SIMPLE_HEAD, header_style="bold dim", pad_edge=False, expand=True)
+        t.add_column("line", justify="right", style="dim", no_wrap=True)
+        t.add_column("kind", no_wrap=True)
+        t.add_column("score", justify="right", no_wrap=True)
+        t.add_column("src", no_wrap=True)
+        t.add_column("user", style="cyan", overflow="fold", ratio=2, min_width=8)
+        t.add_column("secret", overflow="fold", ratio=3, min_width=12)
+        t.add_column("dest", style="green", overflow="fold", ratio=3, min_width=10)
+        t.add_column("note", style="dim italic", overflow="fold", ratio=3, min_width=10)
+        for f in fs:
+            secret = f.secret if show else mask(f.secret)
+            t.add_row(str(f.line),
+                      f"[{KIND_STYLE.get(f.kind, 'white')}]{f.kind}[/]",
+                      f"{f.score:.2f}",
+                      f"[{SRC_STYLE.get(f.source, 'white')}]{f.source}[/]",
+                      f.username or "—",
+                      f"[bold]{secret}[/]" if secret else "—",
+                      f.destination or "—",
+                      f.description or "")
+        console.print(Panel(t, title=f"[bold cyan]{file}", title_align="left",
+                            border_style="dim blue", padding=(0, 1)))
+    n_confirmed = sum(1 for f in findings if f.source == "cnn+llm")
+    console.print(f"  [bold]{len(findings)}[/] finding(s) in [bold]{len(by_file)}[/] file(s)"
+                  f" · [bold green]{n_confirmed}[/] confirmed by LLM"
+                  f" · [dim]{sum(1 for f in findings if f.secret is None)} login-only[/]")

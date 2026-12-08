@@ -87,12 +87,20 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
                                       "destination_correct": tot["dest_ok"], "matched": m}},
                          ensure_ascii=False, indent=2))
     else:
-        print(f"{'file':<26} {'result':<8} details")
+        from rich import box
+        from rich.table import Table
+
+        from . import ui
+        STATUS_STYLE = {"OK": "bold green", "PARTIAL": "yellow", "MISS": "bold red", "EXTRA": "dim"}
+        t = Table(box=box.SIMPLE_HEAD, header_style="bold dim", pad_edge=False)
+        t.add_column("file", style="cyan", overflow="fold")
+        t.add_column("result", no_wrap=True)
+        t.add_column("details", overflow="fold")
         for fname, rows, extras in per_file:
             for r in rows:
                 if r[0] == "MISS":
                     want = r[1]["password"] if r[1]["password"] is not None else f"login {r[1]['username']!r}"
-                    print(f"{fname:<26} {'MISS':<8} expected {want!r}")
+                    details = f"expected {want!r}"
                 else:
                     _, exp, hit, u_ok, d_ok = r
                     marks = []
@@ -100,11 +108,17 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
                         marks.append(f"user: got {hit.username!r} want {exp['username']!r}")
                     if not d_ok:
                         marks.append(f"dest: got {hit.destination!r} want {exp['destination']!r}")
-                    print(f"{fname:<26} {r[0]:<8} {'; '.join(marks) or exp['password']!r}")
+                    details = "; ".join(marks) or repr(exp["password"])
+                t.add_row(fname, f"[{STATUS_STYLE[r[0]]}]{r[0]}[/]", details)
             for f in extras:
-                print(f"{fname:<26} {'EXTRA':<8} {f.secret!r} (kind=password, not in ground truth)")
+                t.add_row(fname, "[dim]EXTRA[/]", f"{f.secret!r} (kind=password, not in ground truth)")
+        ui.console.print(t)
 
-        print(f"\npasswords: {tot['tp']} found / {tot['fn']} missed / {tot['extra']} extra password-kind findings")
-        print(f"username correct:    {tot['user_ok']}/{m}")
-        print(f"destination correct: {tot['dest_ok']}/{m}")
+        ok = tot["fn"] == 0 and tot["extra"] == 0
+        ui.console.print(
+            f"\npasswords: [bold green]{tot['tp']} found[/] / "
+            f"[{'bold green' if tot['fn'] == 0 else 'bold red'}]{tot['fn']} missed[/] / "
+            f"[{'bold green' if tot['extra'] == 0 else 'yellow'}]{tot['extra']} extra[/]"
+            f" · username [bold]{tot['user_ok']}/{m}[/]"
+            f" · destination [bold]{tot['dest_ok']}/{m}[/]")
     return 0 if tot["fn"] == 0 and tot["extra"] == 0 else 1
