@@ -106,6 +106,30 @@ python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/
 в CLI — дообученные (`models/onnx/ru/`); оригиналы остались в `models/onnx/{tiny,default,large}/`
 и включаются флагами `--model` / `--prefilter`.
 
+## Внешние бенчмарки и корпуса (для валидации)
+
+Собственный `testdata/corpus` — синтетика; для проверки на внешних данных:
+
+- **[Samsung/CredData](https://github.com/Samsung/CredData)** — файлы из open-source проектов
+  с ручной разметкой «true/false credential». Де-факто стандарт: на нём бенчмаркаются
+  [CredSweeper](https://github.com/Samsung/CredSweeper) и
+  [gitleaks](https://github.com/zricethezav/creddata_helpers/blob/main/benchmark.py).
+  Для сравнения с cloot нужен адаптер: их разметка — «строка содержит кред»,
+  наша — `username/password/destination`, сравниваться корректно по recall секретов.
+- **[CredDetX](https://github.com/cobuild-tech/CredDetX)** — span-level бенчмарк
+  (датасет на HuggingFace, есть скорер и бейзлайны). Формат ближе всего к нашей задаче.
+- **[OWASP/wrongsecrets](https://github.com/OWASP/wrongsecrets)** — намеренно уязвимый
+  репозиторий с секретами, спрятанными по кодовой базе (git-история, бинарники, CI) —
+  для end-to-end прогона `cloot scan` по дереву.
+- Фикстуры сканеров: [gitleaks testdata](https://github.com/gitleaks/gitleaks),
+  trufflehog — много мелких файлов с фейковыми токенами известных форматов
+  (AWS/GitHub/Slack), закрывают типы секретов, которых нет в нашем корпусе.
+- [canarytokens.org](https://canarytokens.org) — генерация уникальных фейковых токенов
+  для рассадки в собственных тестовых файлах.
+
+Реальные дампы утечек (Collection #1, RockYou и т.п.) не используем: там настоящие
+чужие креды и нет разметки.
+
 ## Ограничения
 
 - LLM-стадия: на Apple Silicon — Bonsai-8B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
