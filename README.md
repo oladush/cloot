@@ -25,12 +25,22 @@
 
 ```bash
 pip install -r requirements.txt
-huggingface-cli download bardsai/password-detector --local-dir models --include "onnx/*"
-# LLM, один из вариантов (бэкенд выбирается по пути: каталог = MLX, .gguf = llama.cpp):
-huggingface-cli download prism-ml/Bonsai-8B-mlx-1bit --local-dir models/bonsai-8b/mlx        # macOS / MLX (дефолт на darwin)
-huggingface-cli download prism-ml/Bonsai-1.7B-gguf Bonsai-1.7B-Q1_0.gguf --local-dir models/bonsai-1.7b  # Linux / llama.cpp (дефолт)
-huggingface-cli download prism-ml/Bonsai-8B-gguf Bonsai-8B.gguf --local-dir models/bonsai-8b  # Linux, качественный вариант (--llm-model)
+
+# модели — ассетами релиза models-v1 (нужен gh: https://cli.github.com):
+gh release download models-v1 --dir /tmp/cloot-models
+tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN-детекторы (обязательно)
+mkdir -p models/bonsai-1.7b
+mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, дефолт на Linux/CPU
+tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # LLM, дефолт на macOS (MLX)
+mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
+  { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # опционально: качественный CPU-вариант
 ```
+
+Без `gh` те же файлы доступны по прямым ссылкам:
+`https://github.com/oladush/cloot/releases/download/models-v1/<имя_файла>`
+(бэкенд LLM выбирается по пути: каталог = MLX, `.gguf` = llama.cpp; см. `--llm-model`).
+Альтернатива релизу — скачать веса напрямую с HuggingFace (`bardsai/password-detector`,
+`prism-ml/Bonsai-8B-mlx-1bit`, `prism-ml/Bonsai-1.7B-gguf`, `prism-ml/Bonsai-8B-gguf`).
 
 ## Использование
 
