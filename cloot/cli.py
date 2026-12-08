@@ -11,7 +11,7 @@ import sys
 DEFAULT_MODEL = "models/onnx/ru/default/model_int8.onnx,models/onnx/ru/large/model_int8.onnx"
 DEFAULT_PREFILTER = "models/onnx/ru/tiny/model_int8.onnx"
 # MLX on Apple Silicon, llama.cpp (.gguf, CPU) elsewhere; override with --llm-model
-DEFAULT_LLM = ("models/bonsai-8b/mlx" if sys.platform == "darwin"
+DEFAULT_LLM = ("models/bonsai-1.7b/mlx" if sys.platform == "darwin"
                else "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf")
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

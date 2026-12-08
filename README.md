@@ -31,8 +31,8 @@ gh release download models-v1 --dir /tmp/cloot-models
 tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN-детекторы (обязательно)
 mkdir -p models/bonsai-1.7b
 mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, дефолт на Linux/CPU
-tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # LLM, дефолт на macOS (MLX)
-tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # macOS, быстрый вариант (23 с vs 74 с на корпусе)
+tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # LLM, дефолт на macOS (MLX, быстрый)
+tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # macOS, качественный вариант (47/52 vs 41/52)
 mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
   { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # опционально: качественный CPU-вариант
 ```
@@ -152,11 +152,11 @@ python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/
 
 ## Ограничения
 
-- LLM-стадия: на Apple Silicon — Bonsai-8B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
-  (дефолты можно переопределить флагом `--llm-model`). Без LLM работает `--no-llm` (только CNN, без контекста).
+- LLM-стадия: на Apple Silicon — Bonsai-1.7B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
+  (дефолты можно переопределить флагом `--llm-model` или `cloot.toml`). Без LLM работает `--no-llm` (только CNN, без контекста).
 - Выбор LLM — скорость против качества (тестовый корпус, 52 эталонные пары):
-  [Bonsai-8B MLX](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) (дефолт на macOS) — 74 с, 47/52;
-  [Bonsai-1.7B MLX](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) — 23 с, 41/52;
+  [Bonsai-1.7B MLX](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) (дефолт на macOS) — 23 с, 41/52;
+  [Bonsai-8B MLX](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) — 74 с, 47/52;
   [Bonsai-1.7B gguf](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (дефолт на Linux/CPU) — 59 с, 42/52;
   [Bonsai-8B gguf](https://huggingface.co/prism-ml/Bonsai-8B-gguf) — 203 с, 47/52.
   Просадка 1.7B — в основном привязка destination. Переключение: `--llm-model` или `cloot.toml`.
