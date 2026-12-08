@@ -29,7 +29,29 @@ SRC_STYLE = {"cnn+llm": "bold green", "llm": "dodger_blue1", "url": "magenta",
              "ssh": "cyan", "cnn": "yellow"}
 
 
-def banner(version=""):
+def describe_models(model, prefilter, llm_model):
+    """Short human-readable description of the active models."""
+    import os
+
+    def short(p):
+        p = p.strip()
+        parts = p.rstrip("/").split("/")
+        if p.endswith(".onnx") and len(parts) >= 3:
+            return "/".join(parts[-3:-1])  # models/onnx/ru/default/model_int8.onnx -> ru/default
+        if parts[-1] == "mlx" and len(parts) >= 2:
+            return parts[-2]  # models/bonsai-8b/mlx -> bonsai-8b
+        return parts[-1].removesuffix(".gguf")
+
+    cnn = " + ".join(short(m) for m in model.split(","))
+    if llm_model in ("", "off"):
+        llm = "off"
+    else:
+        llm = f"{short(llm_model)} [{'llama.cpp' if llm_model.endswith('.gguf') else 'mlx'}]"
+    pre = short(prefilter) if prefilter else "off"
+    return f"cnn: {cnn} · prefilter: {pre} · llm: {llm}"
+
+
+def banner(version="", models=""):
     """ASCII banner with a cyan->magenta gradient; only on a real terminal."""
     if not console.is_terminal:
         return
@@ -41,6 +63,8 @@ def banner(version=""):
     console.print(f"  {TAGLINE}", style="dim")
     if version:
         console.print(f"  v{version}", style="dim italic")
+    if models:
+        console.print(f"  {models}", style="dim cyan")
     console.print()
 
 

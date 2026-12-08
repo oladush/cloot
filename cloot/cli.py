@@ -39,11 +39,21 @@ def _build_scanner(a, use_llm):
 
 
 def _add_common(ap):
-    ap.add_argument("--model", default=DEFAULT_MODEL, help="CNN model(s), comma-separated ensemble")
-    ap.add_argument("--prefilter", default=DEFAULT_PREFILTER, help="fast pre-filter model ('' to disable)")
-    ap.add_argument("--threshold", type=float, default=0.5)
-    ap.add_argument("--llm-model", default=DEFAULT_LLM,
-                    help="path to the LLM: a directory for MLX, a .gguf file for llama.cpp")
+    ap.add_argument("--model", help="CNN model(s), comma-separated ensemble")
+    ap.add_argument("--prefilter", help="fast pre-filter model ('' to disable)")
+    ap.add_argument("--threshold", type=float)
+    ap.add_argument("--llm-model", help="path to the LLM: a directory for MLX, a .gguf file for llama.cpp")
+
+
+def _resolve_config(a):
+    """Apply precedence: CLI flag > env var > cloot.toml > built-in default."""
+    from .config import load_config, pick
+    cfg = load_config()
+    a.model = pick(a.model, "CLOOT_MODEL", cfg, "model", DEFAULT_MODEL)
+    a.prefilter = pick(a.prefilter, "CLOOT_PREFILTER", cfg, "prefilter", DEFAULT_PREFILTER)
+    a.llm_model = pick(a.llm_model, "CLOOT_LLM_MODEL", cfg, "llm_model", DEFAULT_LLM)
+    a.threshold = float(pick(a.threshold, "CLOOT_THRESHOLD", cfg, "threshold", 0.5))
+    return a
 
 
 def main(argv=None):
@@ -72,11 +82,15 @@ def main(argv=None):
     _add_common(ep)
 
     a = ap.parse_args(argv)
+    a = _resolve_config(a)
 
     if a.cmd == "scan":
         from . import __version__, report, ui
+        models = ui.describe_models(a.model, a.prefilter, a.llm_model if not a.no_llm else "off")
         if not a.json:
-            ui.banner(__version__)
+            ui.banner(__version__, models)
+            if not ui.console.is_terminal and not a.quiet:
+                print(f"models: {models}", file=sys.stderr)
         scanner = _build_scanner(a, use_llm=not a.no_llm)
         show = not a.mask
 
@@ -114,7 +128,7 @@ def main(argv=None):
     if a.cmd == "eval":
         from . import __version__, ui
         if not a.json:
-            ui.banner(__version__)
+            ui.banner(__version__, ui.describe_models(a.model, a.prefilter, a.llm_model))
         from .eval import evaluate
         scanner = _build_scanner(a, use_llm=True)
         return evaluate(scanner, a.corpus, json_out=a.json, show=not a.mask)

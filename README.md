@@ -74,7 +74,22 @@ testdata/corpus/config.ini:10  [cnn+llm 1.00]  password
 ```
 
 Коды выхода `scan`: `1` — найдено, `0` — чисто. Полезные флаги: `--threshold`,
-`--model`, `--prefilter`, `--llm-model` (см. `--help`).
+`--model`, `--prefilter`, `--llm-model` (см. `--help`). Активные модели печатаются
+в шапке при запуске.
+
+## Конфигурация
+
+Модели и порог можно зафиксировать в конфиге, чтобы не передавать флаги каждый раз.
+Приоритет: **флаг CLI > переменная окружения > конфиг > дефолт**.
+
+- конфиг: `./cloot.toml` или `~/.config/cloot/config.toml` (пример — `cloot.toml.example`);
+- переменные окружения: `CLOOT_MODEL`, `CLOOT_PREFILTER`, `CLOOT_LLM_MODEL`, `CLOOT_THRESHOLD`.
+
+```toml
+# cloot.toml
+llm_model = "models/bonsai-8b/Bonsai-8B.gguf"   # качественный вариант вместо дефолтного 1.7B
+threshold = 0.5
+```
 
 ## Качество (testdata/corpus, 23 эталонные записи)
 
