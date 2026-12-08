@@ -111,7 +111,10 @@ def main(argv=None):
                     findings.extend(fs)
             else:
                 with ui.progress() as prog:
-                    task = prog.add_task("", file="")
+                    task = prog.add_task("", file="", tok="")
+                    if scanner.analyzer:
+                        scanner.analyzer.on_stats = lambda last, avg: prog.update(
+                            task, tok=f"{last:.0f} tok/s · avg {avg:.0f}")
                     for path, fs in scanner.iter_paths(
                             a.paths, progress=lambda p: prog.update(task, file=p)):
                         if fs:

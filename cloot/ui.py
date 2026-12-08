@@ -69,10 +69,11 @@ def banner(version="", models=""):
 
 
 def progress():
-    """Transient spinner showing the file being scanned."""
+    """Transient spinner showing the file being scanned and LLM generation speed."""
     return Progress(SpinnerColumn(style="cyan"),
                     TextColumn("[bold cyan]scanning"),
                     TextColumn("[dim]{task.fields[file]}"),
+                    TextColumn("[magenta]{task.fields[tok]}"),
                     TimeElapsedColumn(),
                     console=console, transient=True)
 

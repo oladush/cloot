@@ -52,10 +52,14 @@ Extract the credentials as JSON."""
 
 
 class ContextAnalyzer:
-    def __init__(self, model_path, max_tokens=900):
+    def __init__(self, model_path, max_tokens=900, on_stats=None):
+        """on_stats(last_tok_s, avg_tok_s) fires after every generation (for progress UIs)."""
         self.model_path = model_path
         self.max_tokens = max_tokens
         self.backend = "llama" if str(model_path).endswith(".gguf") else "mlx"
+        self.on_stats = on_stats
+        self.tokens = 0
+        self.gen_seconds = 0.0
         self._model = self._tok = self._llama = None
 
     def _ensure(self):
@@ -67,19 +71,36 @@ class ContextAnalyzer:
             from mlx_lm import load
             self._model, self._tok = load(self.model_path)
 
+    def _record(self, n_tokens, seconds):
+        if n_tokens and seconds > 0:
+            self.tokens += n_tokens
+            self.gen_seconds += seconds
+            if self.on_stats:
+                self.on_stats(n_tokens / seconds, self.tokens / self.gen_seconds)
+
     def _generate(self, msgs):
+        import time
         if self.backend == "llama":
             # llama-cpp-python has no chat_template_kwargs, so build the qwen3 ChatML
             # prompt by hand and pre-close the think block (== enable_thinking: false)
             prompt = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in msgs)
             prompt += "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            t0 = time.perf_counter()
             r = self._llama.create_completion(prompt, max_tokens=self.max_tokens,
                                               temperature=0.0, stop=["<|im_end|>"])
+            self._record(r.get("usage", {}).get("completion_tokens", 0), time.perf_counter() - t0)
             return r["choices"][0]["text"]
         from mlx_lm import generate
         prompt = self._tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
                                                enable_thinking=False)
-        return generate(self._model, self._tok, prompt=prompt, max_tokens=self.max_tokens, verbose=False)
+        t0 = time.perf_counter()
+        out = generate(self._model, self._tok, prompt=prompt, max_tokens=self.max_tokens, verbose=False)
+        try:
+            n = len(self._tok.encode(out))
+        except Exception:
+            n = 0
+        self._record(n, time.perf_counter() - t0)
+        return out
 
     def analyze(self, fragment, hints=()):
         """Return a list of credential dicts found in fragment. Never raises on bad LLM output."""
