@@ -1,7 +1,8 @@
-# creds_extractor
+# cloot
 
-Извлекает учётные данные из файлов, **понимая контекст**: не просто «строка похожа на пароль»,
-а кто логин, что секрет и куда он подходит (хост, сервис, строка подключения).
+**c**reds + **loot**. Извлекает учётные данные из файлов, **понимая контекст**: не просто
+«строка похожа на пароль», а кто логин, что секрет и куда он подходит (хост, сервис,
+строка подключения).
 
 Гибридный пайплайн:
 
@@ -35,20 +36,20 @@ huggingface-cli download prism-ml/Bonsai-8B-gguf Bonsai-8B.gguf --local-dir mode
 
 ```bash
 # сканирование файлов/директорий
-python -m creds_extractor scan path/to/loot/
+python -m cloot scan path/to/loot/
 
 # JSONL-вывод, маскировка значений, без LLM (только CNN, очень быстро)
-python -m creds_extractor scan loot/ --json
-python -m creds_extractor scan loot/ --mask
-python -m creds_extractor scan big_repo/ --no-llm
+python -m cloot scan loot/ --json
+python -m cloot scan loot/ --mask
+python -m cloot scan big_repo/ --no-llm
 
 # быстрый режим с LLM: анализировать только чанки, где CNN что-то нашла
-python -m creds_extractor scan loot/ --fast
+python -m cloot scan loot/ --fast
 
 # оценка качества по корпусу с ground_truth.json
-python -m creds_extractor eval testdata/corpus
+python -m cloot eval testdata/corpus
 # то же в машиночитаемом виде (один JSON-документ: пофайловые результаты + сводка)
-python -m creds_extractor eval testdata/corpus --json
+python -m cloot eval testdata/corpus --json
 ```
 
 Пример вывода:

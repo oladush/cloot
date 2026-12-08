@@ -1,8 +1,8 @@
 """Command line interface.
 
-  python -m creds_extractor scan FILE_OR_DIR [...] [--no-llm] [--json] [--show]
-  python -m creds_extractor eval testdata/corpus
-  cat notes.txt > f.txt; python -m creds_extractor scan f.txt
+  python -m cloot scan FILE_OR_DIR [...] [--no-llm] [--json] [--show]
+  python -m cloot eval testdata/corpus
+  cat notes.txt > f.txt; python -m cloot scan f.txt
 """
 import argparse
 import os
@@ -46,7 +46,7 @@ def _add_common(ap):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="creds_extractor",
+    ap = argparse.ArgumentParser(prog="cloot",
                                  description="Extract credentials from files: CNN finds secrets, "
                                              "a local LLM understands their context.")
     sub = ap.add_subparsers(dest="cmd", required=True)

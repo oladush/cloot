@@ -19,9 +19,9 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 
 import numpy as np
 import torch
 
-from creds_extractor.candidates import extract
-from creds_extractor.encode import TYPES, encode
-from creds_extractor.model import build
+from cloot.candidates import extract
+from cloot.encode import TYPES, encode
+from cloot.model import build
 from train.gen_data import generate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
