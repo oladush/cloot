@@ -1,8 +1,23 @@
-# cloot
+<div align="center">
+  <img src="assets/logo.svg" width="110" alt="cloot logo">
+  <h1>cloot</h1>
+  <p><b>c</b>reds + <b>loot</b> — contextual credential extraction from files</p>
+  <p>
+    <img src="https://img.shields.io/badge/models-models--v1-00e5ff" alt="models-v1">
+    <img src="https://img.shields.io/badge/python-3.11%2B-3572A5" alt="python 3.11+">
+    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS | Linux">
+    <img src="https://img.shields.io/badge/LLM-MLX%20%7C%20llama.cpp-ff2ea6" alt="MLX | llama.cpp">
+  </p>
+</div>
 
-**C**reds + **loot**. Extracts credentials from files **with context understanding**: not just
+Extracts credentials from files **with context understanding**: not just
 "this string looks like a password", but which login it belongs to, what the secret is, and
 where it works (host, service, connection string).
+
+<p align="center">
+  <img src="assets/demo.svg" width="720" alt="cloot scan demo">
+</p>
+
 
 Hybrid pipeline:
 
