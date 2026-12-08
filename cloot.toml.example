@@ -1,11 +1,11 @@
-# Пример конфигурации cloot. Скопируй в ./cloot.toml или ~/.config/cloot/config.toml.
-# Приоритет: флаг CLI > переменная окружения (CLOOT_*) > этот файл > дефолт.
+# Example cloot configuration. Copy to ./cloot.toml or ~/.config/cloot/config.toml.
+# Precedence: CLI flag > environment variable (CLOOT_*) > this file > built-in default.
 
-# Ансамбль CNN (через запятую) — дообученные русские модели по умолчанию
+# CNN ensemble (comma-separated) — the Russian fine-tuned models by default
 model = "models/onnx/ru/default/model_int8.onnx,models/onnx/ru/large/model_int8.onnx"
-# Быстрый префильтр-кандидатов ("" — отключить)
+# Fast candidate pre-filter ("" disables)
 prefilter = "models/onnx/ru/tiny/model_int8.onnx"
-# LLM: каталог = MLX (macOS), файл .gguf = llama.cpp (Linux/CPU)
+# LLM: a directory means MLX (macOS), a .gguf file means llama.cpp (Linux/CPU)
 llm_model = "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf"
-# Порог CNN для выдачи
+# CNN output threshold
 threshold = 0.5

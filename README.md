@@ -1,73 +1,73 @@
 # cloot
 
-**c**reds + **loot**. Извлекает учётные данные из файлов, **понимая контекст**: не просто
-«строка похожа на пароль», а кто логин, что секрет и куда он подходит (хост, сервис,
-строка подключения).
+**C**reds + **loot**. Extracts credentials from files **with context understanding**: not just
+"this string looks like a password", but which login it belongs to, what the secret is, and
+where it works (host, service, connection string).
 
-Гибридный пайплайн:
+Hybrid pipeline:
 
 1. **CNN** ([bardsai/password-detector](https://huggingface.co/bardsai/password-detector),
-   байтовая, ONNX int8, 0.7 МБ), **дообученная на русском контексте** (см. `train/`) —
-   быстро находит и оценивает секретоподобные строки.
-2. **LLM** ([Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit), 1-бит,
-   локально: MLX на Apple Silicon, [llama.cpp](https://github.com/abetlen/llama-cpp-python)
-   + GGUF на Linux/CPU) — читает файл и связывает секреты в структурированные находки:
-   `username / secret / destination / kind`. Отсекает плейсхолдеры и `os.environ`-ссылки,
-   справляется с русской прозой, где CNN слепнет.
-3. **Детерминированный разбор** — строки подключения (`scheme://user:pass@host`, включая `@`
-   внутри пароля), `ssh user@host` без пароля, `remote`-хосты OpenVPN-профилей парсятся кодом,
-   а не моделью.
-4. **Валидация** — каждое значение от LLM проверяется: секрет обязан дословно встречаться
-   в файле, логин «прилипает» к ближайшему токену текста, выдуманные destination отбрасываются,
-   оборванные хвосты паролей (`GuestNet2026` → `GuestNet2026!`) достраиваются через CNN.
+   byte-level, ONNX int8, 0.7 MB), **fine-tuned on Russian context** (see `train/`) —
+   quickly finds and scores secret-looking strings.
+2. **LLM** ([Bonsai](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit), 1-bit, local:
+   MLX on Apple Silicon, [llama.cpp](https://github.com/abetlen/llama-cpp-python) + GGUF
+   on Linux/CPU) — reads the file and binds secrets into structured findings:
+   `username / secret / destination / kind`. Drops placeholders and `os.environ`-style
+   references, handles Russian prose where the CNN goes blind.
+3. **Deterministic parsing** — connection strings (`scheme://user:pass@host`, including `@`
+   inside the password), `ssh user@host` without a password, and `remote` hosts of OpenVPN
+   profiles are parsed by code, not by a model.
+4. **Validation** — every LLM value is checked: the secret must appear verbatim in the file,
+   the login "snaps" to the closest text token, hallucinated destinations are dropped,
+   truncated password tails (`GuestNet2026` → `GuestNet2026!`) are restored via the CNN.
 
-## Установка
+## Installation
 
 ```bash
 pip install -r requirements.txt
 
-# модели — ассетами релиза models-v1 (нужен gh: https://cli.github.com):
+# models — assets of the models-v1 release (requires gh: https://cli.github.com):
 gh release download models-v1 --dir /tmp/cloot-models
-tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN-детекторы (обязательно)
+tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN detectors (required)
 mkdir -p models/bonsai-1.7b
-mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, дефолт на Linux/CPU
-tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # LLM, дефолт на macOS (MLX, быстрый)
-tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # macOS, качественный вариант (47/52 vs 41/52)
+mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, default on Linux/CPU
+tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # LLM, default on macOS (MLX, fast)
+tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # macOS, quality option (47/52 vs 41/52)
 mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
-  { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # опционально: качественный CPU-вариант
+  { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # optional: quality CPU option
 ```
 
-Без `gh` те же файлы доступны по прямым ссылкам:
-`https://github.com/oladush/cloot/releases/download/models-v1/<имя_файла>`
-(бэкенд LLM выбирается по пути: каталог = MLX, `.gguf` = llama.cpp; см. `--llm-model`).
-Альтернатива релизу — скачать веса напрямую с HuggingFace (`bardsai/password-detector`,
-`prism-ml/Bonsai-8B-mlx-1bit`, `prism-ml/Bonsai-1.7B-mlx-1bit`, `prism-ml/Bonsai-1.7B-gguf`,
-`prism-ml/Bonsai-8B-gguf`).
+Without `gh`, the same files are available at direct URLs:
+`https://github.com/oladush/cloot/releases/download/models-v1/<file_name>`
+(the LLM backend is picked by the path: a directory means MLX, `.gguf` means llama.cpp;
+see `--llm-model`). Alternative to the release — download weights straight from HuggingFace
+(`bardsai/password-detector`, `prism-ml/Bonsai-8B-mlx-1bit`, `prism-ml/Bonsai-1.7B-mlx-1bit`,
+`prism-ml/Bonsai-1.7B-gguf`, `prism-ml/Bonsai-8B-gguf`).
 
-## Использование
+## Usage
 
 ```bash
-# сканирование файлов/директорий
+# scan files/directories
 python -m cloot scan path/to/loot/
 
-# JSONL-вывод, маскировка значений, без LLM (только CNN, очень быстро)
+# JSONL output, value masking, no LLM (CNN only, very fast)
 python -m cloot scan loot/ --json
 python -m cloot scan loot/ --mask
 python -m cloot scan big_repo/ --no-llm
 
-# LLM по умолчанию читает только окна вокруг CNN-находок (CNN — префильтр).
-# Полный проход LLM по всем чанкам (recall-first, ~10x медленнее):
+# by default the LLM only reads windows around CNN hits (CNN as the prefilter).
+# Full LLM pass over every chunk (recall-first, ~10x slower):
 python -m cloot scan loot/ --sweep
-# добавить в выдачу CNN-находки, которые LLM не подтвердила (source=cnn):
+# also report CNN hits the LLM did not confirm (source=cnn):
 python -m cloot scan loot/ --keep-cnn
 
-# оценка качества по корпусу с ground_truth.json
+# evaluate against a corpus with ground_truth.json
 python -m cloot eval testdata/corpus
-# то же в машиночитаемом виде (один JSON-документ: пофайловые результаты + сводка)
+# same in machine-readable form (a single JSON document: per-file results + summary)
 python -m cloot eval testdata/corpus --json
 ```
 
-Пример вывода:
+Sample output:
 
 ```
 testdata/corpus/config.ini:10  [cnn+llm 1.00]  password
@@ -75,99 +75,102 @@ testdata/corpus/config.ini:10  [cnn+llm 1.00]  password
     MySQL password for replica host
 ```
 
-Коды выхода `scan`: `1` — найдено, `0` — чисто. Полезные флаги: `--threshold`,
-`--model`, `--prefilter`, `--llm-model` (см. `--help`). Активные модели печатаются
-в шапке при запуске.
+`scan` exit codes: `1` — findings, `0` — clean. Useful flags: `--threshold`,
+`--model`, `--prefilter`, `--llm-model` (see `--help`). Active models are printed
+in the startup header.
 
-## Конфигурация
+## Configuration
 
-Модели и порог можно зафиксировать в конфиге, чтобы не передавать флаги каждый раз.
-Приоритет: **флаг CLI > переменная окружения > конфиг > дефолт**.
+Models and the threshold can be fixed in a config file instead of passing flags every time.
+Precedence: **CLI flag > environment variable > config file > built-in default**.
 
-- конфиг: `./cloot.toml` или `~/.config/cloot/config.toml` (пример — `cloot.toml.example`);
-- переменные окружения: `CLOOT_MODEL`, `CLOOT_PREFILTER`, `CLOOT_LLM_MODEL`, `CLOOT_THRESHOLD`.
+- config: `./cloot.toml` or `~/.config/cloot/config.toml` (see `cloot.toml.example`);
+- environment variables: `CLOOT_MODEL`, `CLOOT_PREFILTER`, `CLOOT_LLM_MODEL`, `CLOOT_THRESHOLD`.
 
 ```toml
 # cloot.toml
-llm_model = "models/bonsai-8b/Bonsai-8B.gguf"   # качественный вариант вместо дефолтного 1.7B
+llm_model = "models/bonsai-8b/Bonsai-8B.gguf"   # quality option instead of the default 1.7B
 threshold = 0.5
 ```
 
-## Качество (testdata/corpus, 23 эталонные записи)
+## Quality (testdata/corpus, 23 ground-truth entries)
 
-| метрика | результат |
+| metric | result |
 |---|---|
-| пароли найдены | 23/23 |
-| логины верны | 23/23 |
-| destination верен | 22/23 |
-| лишние находки | 0 |
+| passwords found | 23/23 |
+| usernames correct | 23/23 |
+| destination correct | 22/23 |
+| extra findings | 0 |
 
-Полный прогон корпуса (12 файлов) с LLM — ~35 с на Apple Silicon; `--no-llm` — доли секунды.
+Full corpus run (12 files) with the LLM — ~35 s on Apple Silicon; `--no-llm` — fractions of a second.
 
-## Дообучение CNN на русский (`train/`)
+## Fine-tuning the CNN for Russian (`train/`)
 
-Оригинальная модель обучалась на en/pl/de/es/fr и ставила паролям в русской прозе ~0.0001.
-Модель байтовая, токенизатора нет, поэтому достаточно дообучить на синтетике:
+The original model was trained on en/pl/de/es/fr and scored passwords in Russian prose ~0.0001.
+The model is byte-level with no tokenizer, so fine-tuning on synthetic data is enough:
 
 ```bash
 pip install torch onnx
 python3 train/finetune.py --size all --docs 12000 --epochs 4   # -> models/onnx/ru/{tiny,default,large}/
 ```
 
-`train/gen_data.py` генерирует документы с точными спанами секретов: русские позитивы
-(заметки, чаты, конфиги с русскими комментариями), негативы-ловушки (password policy,
-плейсхолдеры, env-ссылки, логи с timestamp/uuid/jti) и английскую подмесь против забывания.
-Дообучение идёт из чекпоинтов `models/onnx/*/model.pt` (LR 1e-4, лучшая эпоха по min(F1_ru, F1_en)),
-экспорт — fp32 ONNX + dynamic int8, формат идентичен оригиналу.
+`train/gen_data.py` generates documents with exact secret spans: Russian positives
+(notes, chats, configs with Russian comments), trap negatives (password policy,
+placeholders, env references, logs with timestamps/uuids/jti) and an English mix
+against catastrophic forgetting. Fine-tuning starts from the `models/onnx/*/model.pt`
+checkpoints (LR 1e-4, best epoch by min(F1_ru, F1_en)); export is fp32 ONNX + dynamic
+int8, identical format to the original.
 
-Результат (val F1@0.5, синтетика): ru 0.43 → 1.00, en 0.99 → 1.00. На корпусе: русские
-файлы (`notes.txt`, `chat_export.txt`, `client.ovpn`) теперь находятся самой CNN
-(`cnn+llm 1.00` вместо `llm 0.00`), ложных срабатываний на логах нет. Дефолтные модели
-в CLI — дообученные (`models/onnx/ru/`); оригиналы остались в `models/onnx/{tiny,default,large}/`
-и включаются флагами `--model` / `--prefilter`.
+Result (val F1@0.5, synthetic): ru 0.43 → 1.00, en 0.99 → 1.00. On the corpus: Russian
+files (`notes.txt`, `chat_export.txt`, `client.ovpn`) are now found by the CNN itself
+(`cnn+llm 1.00` instead of `llm 0.00`), no false positives on logs. The CLI defaults are
+the fine-tuned models (`models/onnx/ru/`); the originals remain in
+`models/onnx/{tiny,default,large}/` and are enabled via `--model` / `--prefilter`.
 
-## Внешние бенчмарки и корпуса (для валидации)
+## External benchmarks and corpora (for validation)
 
-Собственный `testdata/corpus` — синтетика; для проверки на внешних данных:
+Our own `testdata/corpus` is synthetic; for validation on external data:
 
-- **[Samsung/CredData](https://github.com/Samsung/CredData)** — файлы из open-source проектов
-  с ручной разметкой «true/false credential». Де-факто стандарт: на нём бенчмаркаются
-  [CredSweeper](https://github.com/Samsung/CredSweeper) и
-  [gitleaks](https://github.com/zricethezav/creddata_helpers/blob/main/benchmark.py).
-  Для сравнения с cloot нужен адаптер: их разметка — «строка содержит кред»,
-  наша — `username/password/destination`, сравниваться корректно по recall секретов.
-- **[CredDetX](https://github.com/cobuild-tech/CredDetX)** — span-level бенчмарк
-  (датасет на HuggingFace, есть скорер и бейзлайны). Формат ближе всего к нашей задаче.
-- **[OWASP/wrongsecrets](https://github.com/OWASP/wrongsecrets)** — намеренно уязвимый
-  репозиторий с секретами, спрятанными по кодовой базе (git-история, бинарники, CI) —
-  для end-to-end прогона `cloot scan` по дереву.
-- Фикстуры сканеров: [gitleaks testdata](https://github.com/gitleaks/gitleaks),
-  trufflehog — много мелких файлов с фейковыми токенами известных форматов
-  (AWS/GitHub/Slack), закрывают типы секретов, которых нет в нашем корпусе.
-- [canarytokens.org](https://canarytokens.org) — генерация уникальных фейковых токенов
-  для рассадки в собственных тестовых файлах.
+- **[Samsung/CredData](https://github.com/Samsung/CredData)** — files from open-source
+  projects with manual true/false credential labeling. The de-facto standard:
+  [CredSweeper](https://github.com/Samsung/CredSweeper) and
+  [gitleaks](https://github.com/zricethezav/creddata_helpers/blob/main/benchmark.py)
+  benchmark against it. Comparing with cloot requires an adapter: their labels are
+  "line contains a credential", ours are `username/password/destination` triples, so
+  the fair comparison is secret recall. See `benchmarks/` for a ready-made scorer.
+- **[CredDetX](https://github.com/cobuild-tech/CredDetX)** — a span-level benchmark
+  (dataset on HuggingFace, scorer and baselines included). The closest format to our task.
+- **[OWASP/wrongsecrets](https://github.com/OWASP/wrongsecrets)** — an intentionally
+  vulnerable repository with secrets hidden across the codebase (git history, binaries,
+  CI) — for end-to-end `cloot scan` runs over a tree.
+- Scanner fixtures: [gitleaks testdata](https://github.com/gitleaks/gitleaks),
+  trufflehog — many small files with fake tokens of known formats (AWS/GitHub/Slack),
+  covering secret types missing from our corpus.
+- [canarytokens.org](https://canarytokens.org) — generates unique fake tokens to plant
+  in your own test files.
 
-Реальные дампы утечек (Collection #1, RockYou и т.п.) не используем: там настоящие
-чужие креды и нет разметки.
+Real breach dumps (Collection #1, RockYou, etc.) are not used: they contain real people's
+credentials and have no labels.
 
-## Ограничения
+## Limitations
 
-- LLM-стадия: на Apple Silicon — Bonsai-1.7B через MLX, на Linux/CPU — Bonsai-1.7B через llama.cpp
-  (дефолты можно переопределить флагом `--llm-model` или `cloot.toml`). Без LLM работает `--no-llm` (только CNN, без контекста).
-- Выбор LLM — скорость против качества (тестовый корпус, 52 эталонные пары):
-  [Bonsai-1.7B MLX](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) (дефолт на macOS) — 23 с, 41/52;
-  [Bonsai-8B MLX](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) — 74 с, 47/52;
-  [Bonsai-1.7B gguf](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (дефолт на Linux/CPU) — 59 с, 42/52;
-  [Bonsai-8B gguf](https://huggingface.co/prism-ml/Bonsai-8B-gguf) — 203 с, 47/52.
-  Просадка 1.7B — в основном привязка destination. Переключение: `--llm-model` или `cloot.toml`.
-  Vanilla Qwen3-1.7B без thinking для этой задачи не подходит (22/52).
-- Файлы больше 2 МБ пропускаются; бинарные файлы пропускаются.
-- LLM читает только окна ±600 символов вокруг CNN-находок (CNN — префильтр). Секрет, который
-  CNN оценила ниже 0.05, до LLM не доходит; `--sweep` отключает гейтинг (recall-first, медленно).
-- Один и тот же пароль у двух разных логинов с совпадающим префиксом может слиться в одну находку
-  (эвристика дедупликации).
+- LLM stage: Bonsai-1.7B via MLX on Apple Silicon, Bonsai-1.7B via llama.cpp on Linux/CPU
+  (defaults can be overridden with `--llm-model` or `cloot.toml`). Without an LLM, use
+  `--no-llm` (CNN only, no context binding).
+- LLM choice — speed vs quality (test corpus, 52 ground-truth pairs):
+  [Bonsai-1.7B MLX](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) (macOS default) — 23 s, 41/52;
+  [Bonsai-8B MLX](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) — 74 s, 47/52;
+  [Bonsai-1.7B gguf](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) (Linux/CPU default) — 59 s, 42/52;
+  [Bonsai-8B gguf](https://huggingface.co/prism-ml/Bonsai-8B-gguf) — 203 s, 47/52.
+  The 1.7B drop is mostly destination binding. Switch via `--llm-model` or `cloot.toml`.
+  Vanilla Qwen3-1.7B without thinking is not suitable for this task (22/52).
+- Files larger than 2 MB are skipped; binary files are skipped.
+- The LLM reads only ±600-character windows around CNN hits (CNN as the prefilter). A secret
+  the CNN scored below 0.05 never reaches the LLM; `--sweep` disables gating (recall-first, slow).
+- The same password under two different logins with a matching prefix may merge into one
+  finding (deduplication heuristic).
 
-## Благодарности
+## Acknowledgements
 
-CNN-модели и идея кандидатного скоринга — [bardsai/password-detector](https://huggingface.co/bardsai/password-detector) (Apache-2.0).
-LLM — [Prism ML Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit).
+CNN models and the candidate-scoring idea — [bardsai/password-detector](https://huggingface.co/bardsai/password-detector) (Apache-2.0).
+LLM — [Prism ML Bonsai](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) (Apache-2.0).

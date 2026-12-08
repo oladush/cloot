@@ -1,16 +1,16 @@
-# Бенчмарк на CredData
+# CredData benchmark
 
-Валидация cloot на внешней разметке [Samsung/CredData](https://github.com/Samsung/CredData)
-(см. «Внешние бенчмарки» в корневом README). Данные и клоны репозиториев в гит не идут
-(см. `.gitignore`).
+Validating cloot against the external [Samsung/CredData](https://github.com/Samsung/CredData)
+labels (see "External benchmarks" in the root README). Data and repo clones are kept out
+of git (see `.gitignore`).
 
-## Воспроизведение
+## Reproducing
 
 ```bash
-pip install pybase62                       # зависимость download_data.py из CredData
+pip install pybase62                       # dependency of CredData's download_data.py
 git clone --depth 1 https://github.com/Samsung/CredData benchmarks/CredData
 
-# сабсет: 8 репозиториев со средним числом размеченных секретов (24..118 на репо)
+# subset: 8 repositories with a medium number of labeled secrets (24..118 per repo)
 cd benchmarks/CredData
 python3 - <<'EOF'
 import json, binascii
@@ -21,42 +21,42 @@ sub = {k: v for k, v in snap.items()
 json.dump(sub, open('snapshot.subset.json', 'w'), indent=1)
 EOF
 cp snapshot.json snapshot.full.json && cp snapshot.subset.json snapshot.json
-python3 download_data.py --data_dir data --jobs 4   # ошибка в конце про obfuscate — не страшно,
-cp snapshot.full.json snapshot.json                 # это необязательный шаг обфускации
+python3 download_data.py --data_dir data --jobs 4   # an obfuscate error at the end is fine,
+cp snapshot.full.json snapshot.json                 # obfuscation is an optional step
 
-# скоринг (из корня репозитория)
-python3 benchmarks/score_creddata.py            # CNN + regex, быстро
-python3 benchmarks/score_creddata.py --llm      # полный пайплайн, медленно на CPU
-python3 benchmarks/score_creddata.py --json     # машиночитаемо, с примерами промахов
+# scoring (from the repository root)
+python3 benchmarks/score_creddata.py            # CNN + regex, fast
+python3 benchmarks/score_creddata.py --llm      # full pipeline, slow on CPU
+python3 benchmarks/score_creddata.py --json     # machine-readable, with sample misses
 ```
 
-## Метрики
+## Metrics
 
-Ground truth CredData: строки с `GroundTruth=T` и смещениями `ValueStart/ValueEnd`
-внутри строки — точный спан секрета. Наш скорер считает:
+CredData ground truth: rows with `GroundTruth=T` and `ValueStart/ValueEnd` offsets within
+the line — the exact secret span. Our scorer reports:
 
-- **exact** — находка с совпадающим значением (допускается удлинённый хвост, напр. `!`);
-- **line** — любая находка на размеченной строке;
-- **extra** — находки на неразмеченных строках (не обязательно ошибки: CredData
-  размечает только подозрительные строки).
+- **exact** — a finding with a matching value (an extended tail such as `!` is allowed);
+- **line** — any finding on the labeled line;
+- **extra** — findings on unlabeled lines (not necessarily wrong: CredData only labels
+  suspicious lines).
 
-## Первый результат (145 файлов, 441 секрет)
+## First result (145 files, 441 secrets)
 
-| метрика | CNN + regex | + LLM (Bonsai-1.7B) |
+| metric | CNN + regex | + LLM (Bonsai-1.7B) |
 |---|---|---|
 | exact recall | 0.741 | 0.549 |
 | line recall | 0.868 | 0.338 |
-| extra-находки | 1552 | 184 |
-| время | ~15 с | ~75 мин (CPU) |
+| extra findings | 1552 | 184 |
+| time | ~15 s | ~75 min (CPU) |
 
-Выводы:
+Takeaways:
 
-- Типичные промахи CNN — словарные тестовые пароли (`testpassword`, `password`),
-  которые она отфильтровывает как плейсхолдеры; в CredData они размечены как true.
-- LLM-режим работает строгим фильтром: находки строятся только из ответа LLM,
-  неподтверждённые CNN-хиты теряются (`pipeline.py`). Отсюда высокая точность
-  (extra падает в 8 раз) и низкий recall против разметки CredData — конфликт
-  философий разметки, а не регрессия. Для сравнения с gitleaks/CredSweeper
-  корректный режим — CNN-only.
-- Кандидат на улучшение: флаг `--keep-cnn`, сохраняющий неподтверждённые
-  LLM CNN-находки с пометкой `unconfirmed`.
+- Typical CNN misses are dictionary-like test passwords (`testpassword`, `password`),
+  which it filters out as placeholders; CredData labels them as true.
+- The LLM mode acts as a strict filter: findings are built only from the LLM's answer,
+  and unconfirmed CNN hits are dropped (`pipeline.py`). Hence the high precision
+  (extras drop 8x) and the low recall against CredData labels — a labeling-philosophy
+  clash, not a regression. CNN-only is the correct mode for comparing with
+  gitleaks/CredSweeper.
+- Improvement candidate: the `--keep-cnn` flag keeps LLM-unconfirmed CNN findings
+  marked as unconfirmed (implemented; see the root README).
