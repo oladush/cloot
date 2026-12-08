@@ -53,35 +53,48 @@ def progress():
                     console=console, transient=True)
 
 
+def render_file(file, fs, show=False):
+    """One panel with the findings of a single file (used for streaming output)."""
+    from .pipeline import mask
+    t = Table(box=box.SIMPLE_HEAD, header_style="bold dim", pad_edge=False, expand=True)
+    t.add_column("line", justify="right", style="dim", no_wrap=True)
+    t.add_column("kind", no_wrap=True)
+    t.add_column("score", justify="right", no_wrap=True)
+    t.add_column("src", no_wrap=True)
+    t.add_column("user", style="cyan", overflow="fold", ratio=2, min_width=8)
+    t.add_column("secret", overflow="fold", ratio=3, min_width=12)
+    t.add_column("dest", style="green", overflow="fold", ratio=3, min_width=10)
+    t.add_column("note", style="dim italic", overflow="fold", ratio=3, min_width=10)
+    for f in fs:
+        secret = f.secret if show else mask(f.secret)
+        t.add_row(str(f.line),
+                  f"[{KIND_STYLE.get(f.kind, 'white')}]{f.kind}[/]",
+                  f"{f.score:.2f}",
+                  f"[{SRC_STYLE.get(f.source, 'white')}]{f.source}[/]",
+                  f.username or "—",
+                  f"[bold]{secret}[/]" if secret else "—",
+                  f.destination or "—",
+                  f.description or "")
+    console.print(Panel(t, title=f"[bold cyan]{file}", title_align="left",
+                        border_style="dim blue", padding=(0, 1)))
+
+
+def render_summary(findings):
+    if not findings:
+        console.print("  [bold green]no credentials found[/]")
+        return
+    files = len({f.file for f in findings})
+    n_confirmed = sum(1 for f in findings if f.source == "cnn+llm")
+    console.print(f"  [bold]{len(findings)}[/] finding(s) in [bold]{files}[/] file(s)"
+                  f" · [bold green]{n_confirmed}[/] confirmed by LLM"
+                  f" · [dim]{sum(1 for f in findings if f.secret is None)} login-only[/]")
+
+
 def findings_table(findings, show=False):
     """Grouped-by-file panels with one styled table of findings per file."""
-    from .pipeline import mask
     by_file = {}
     for f in findings:
         by_file.setdefault(f.file, []).append(f)
     for file, fs in by_file.items():
-        t = Table(box=box.SIMPLE_HEAD, header_style="bold dim", pad_edge=False, expand=True)
-        t.add_column("line", justify="right", style="dim", no_wrap=True)
-        t.add_column("kind", no_wrap=True)
-        t.add_column("score", justify="right", no_wrap=True)
-        t.add_column("src", no_wrap=True)
-        t.add_column("user", style="cyan", overflow="fold", ratio=2, min_width=8)
-        t.add_column("secret", overflow="fold", ratio=3, min_width=12)
-        t.add_column("dest", style="green", overflow="fold", ratio=3, min_width=10)
-        t.add_column("note", style="dim italic", overflow="fold", ratio=3, min_width=10)
-        for f in fs:
-            secret = f.secret if show else mask(f.secret)
-            t.add_row(str(f.line),
-                      f"[{KIND_STYLE.get(f.kind, 'white')}]{f.kind}[/]",
-                      f"{f.score:.2f}",
-                      f"[{SRC_STYLE.get(f.source, 'white')}]{f.source}[/]",
-                      f.username or "—",
-                      f"[bold]{secret}[/]" if secret else "—",
-                      f.destination or "—",
-                      f.description or "")
-        console.print(Panel(t, title=f"[bold cyan]{file}", title_align="left",
-                            border_style="dim blue", padding=(0, 1)))
-    n_confirmed = sum(1 for f in findings if f.source == "cnn+llm")
-    console.print(f"  [bold]{len(findings)}[/] finding(s) in [bold]{len(by_file)}[/] file(s)"
-                  f" · [bold green]{n_confirmed}[/] confirmed by LLM"
-                  f" · [dim]{sum(1 for f in findings if f.secret is None)} login-only[/]")
+        render_file(file, fs, show=show)
+    render_summary(findings)

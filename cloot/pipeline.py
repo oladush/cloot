@@ -159,15 +159,20 @@ class Scanner:
         self.llm_sweep = llm_sweep
         self.keep_cnn = keep_cnn
 
-    def scan_paths(self, paths, progress=None):
-        findings = []
+    def iter_paths(self, paths, progress=None):
+        """Yield (path, findings) file by file, so callers can stream results."""
         for path in iter_files(paths):
             text = read_text(path)
             if not text or not text.strip():
                 continue
             if progress:
                 progress(path)
-            findings.extend(self.scan_text(text, path))
+            yield path, self.scan_text(text, path)
+
+    def scan_paths(self, paths, progress=None):
+        findings = []
+        for _, fs in self.iter_paths(paths, progress):
+            findings.extend(fs)
         return findings
 
     def scan_text(self, text, path="<text>"):

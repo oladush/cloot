@@ -78,18 +78,37 @@ def main(argv=None):
         if not a.json:
             ui.banner(__version__)
         scanner = _build_scanner(a, use_llm=not a.no_llm)
-        if not a.quiet and not a.json and ui.console.is_terminal:
-            with ui.progress() as prog:
-                task = prog.add_task("", file="")
-                findings = scanner.scan_paths(a.paths, progress=lambda p: prog.update(task, file=p))
-        else:
-            progress = (lambda p: print(f"scanning {p} ...", file=sys.stderr)) \
-                if not a.quiet and not a.json else None
-            findings = scanner.scan_paths(a.paths, progress=progress)
-        if a.json:
-            report.render_json(findings, show=not a.mask)
-        else:
-            report.render_console(findings, show=not a.mask)
+        show = not a.mask
+
+        if a.json:  # stream JSONL as files are scanned
+            found_any = False
+            for _, fs in scanner.iter_paths(a.paths):
+                if fs:
+                    report.render_json(fs, show=show)
+                    found_any = True
+            return 1 if found_any else 0
+
+        if ui.console.is_terminal:  # stream panels above the live progress spinner
+            findings = []
+            if a.quiet:
+                for path, fs in scanner.iter_paths(a.paths):
+                    if fs:
+                        ui.render_file(path, fs, show=show)
+                    findings.extend(fs)
+            else:
+                with ui.progress() as prog:
+                    task = prog.add_task("", file="")
+                    for path, fs in scanner.iter_paths(
+                            a.paths, progress=lambda p: prog.update(task, file=p)):
+                        if fs:
+                            ui.render_file(path, fs, show=show)
+                        findings.extend(fs)
+            ui.render_summary(findings)
+            return 1 if findings else 0
+
+        progress = (lambda p: print(f"scanning {p} ...", file=sys.stderr)) if not a.quiet else None
+        findings = scanner.scan_paths(a.paths, progress=progress)
+        report.render_console(findings, show=show)
         return 1 if findings else 0
 
     if a.cmd == "eval":
