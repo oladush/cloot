@@ -1,9 +1,5 @@
-numpy
-onnxruntime>=1.17
-rich>=13
-# LLM context analysis, pick one backend:
-# - macOS (Apple Silicon): mlx-lm, model models/bonsai-8b/mlx
-# - Linux/CPU: llama-cpp-python, model models/bonsai-8b/Bonsai-8B.gguf
-# `scan --no-llm` works without either
-mlx-lm; sys_platform == "darwin"
-llama-cpp-python; sys_platform != "darwin"
+# Development install (metadata and extras live in pyproject.toml):
+#   pip install -r requirements.txt   ==   pip install -e .[llm]
+# [llm] pulls the platform LLM backend: mlx-lm on Apple Silicon Macs, llama-cpp-python elsewhere.
+# `scan --no-llm` works without either; the CNN training extra is .[train].
+-e .[llm]

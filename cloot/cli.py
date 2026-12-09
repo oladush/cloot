@@ -1,34 +1,44 @@
 """Command line interface.
 
-  python -m cloot scan FILE_OR_DIR [...] [--no-llm] [--json] [--show]
-  python -m cloot eval testdata/corpus
-  cat notes.txt > f.txt; python -m cloot scan f.txt
+  cloot scan FILE_OR_DIR [...] [--no-llm] [--json] [--mask]
+  cloot eval testdata/corpus
+  cat notes.txt > f.txt; cloot scan f.txt
 """
 import argparse
 import os
+import platform
 import sys
 
 DEFAULT_MODEL = "models/onnx/ru/default/model_int8.onnx,models/onnx/ru/large/model_int8.onnx"
 DEFAULT_PREFILTER = "models/onnx/ru/tiny/model_int8.onnx"
 # MLX on Apple Silicon, llama.cpp (.gguf, CPU) elsewhere; override with --llm-model
-DEFAULT_LLM = ("models/bonsai-1.7b/mlx" if sys.platform == "darwin"
+_IS_APPLE_SILICON = sys.platform == "darwin" and platform.machine() == "arm64"
+DEFAULT_LLM = ("models/bonsai-1.7b/mlx" if _IS_APPLE_SILICON
                else "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf")
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Where an installed cloot finds models: $CLOOT_HOME, else the XDG data dir.
+_DATA_ROOT = os.environ.get(
+    "CLOOT_HOME",
+    os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "cloot"))
 
 
 def _resolve(path):
-    """Accept paths relative to the cwd, falling back to the project root."""
+    """Accept paths relative to the cwd, falling back to the project root and the data dir."""
     if not path or os.path.exists(path):
         return path
-    alt = os.path.join(_PROJECT_ROOT, path)
-    return alt if os.path.exists(alt) else path
+    for root in (_PROJECT_ROOT, _DATA_ROOT):
+        alt = os.path.join(root, path)
+        if os.path.exists(alt):
+            return alt
+    return path
 
 
 def _build_scanner(a, use_llm):
     from .detector import SecretDetector
     from .pipeline import Scanner
-    det = SecretDetector(_resolve(a.model), threshold=a.threshold,
+    det = SecretDetector(",".join(_resolve(p) for p in a.model.split(",")),
+                         threshold=a.threshold,
                          prefilter=_resolve(a.prefilter) if a.prefilter else None)
     analyzer = None
     if use_llm:
@@ -60,6 +70,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="cloot",
                                  description="Extract credentials from files: CNN finds secrets, "
                                              "a local LLM understands their context.")
+    from . import __version__
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("scan", help="scan files or directories")

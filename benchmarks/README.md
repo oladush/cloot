@@ -1,7 +1,7 @@
 # CredData benchmark
 
 Validating cloot against the external [Samsung/CredData](https://github.com/Samsung/CredData)
-labels (see "External benchmarks" in the root README). Data and repo clones are kept out
+labels (see [docs/benchmarks.md](../docs/benchmarks.md)). Data and repo clones are kept out
 of git (see `.gitignore`).
 
 ## Reproducing
@@ -59,4 +59,4 @@ Takeaways:
   clash, not a regression. CNN-only is the correct mode for comparing with
   gitleaks/CredSweeper.
 - Improvement candidate: the `--keep-cnn` flag keeps LLM-unconfirmed CNN findings
-  marked as unconfirmed (implemented; see the root README).
+  marked as unconfirmed (implemented; see [docs/usage.md](../docs/usage.md)).
