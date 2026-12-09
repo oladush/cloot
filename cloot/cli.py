@@ -43,7 +43,9 @@ def _build_scanner(a, use_llm):
     analyzer = None
     if use_llm:
         from .llm import ContextAnalyzer
-        analyzer = ContextAnalyzer(_resolve(a.llm_model))
+        # "<model dir>::<adapter dir>" — resolve each part (installed tool runs
+        # from any cwd; models live in the project root or the data dir)
+        analyzer = ContextAnalyzer("::".join(_resolve(p) for p in a.llm_model.split("::")))
     return Scanner(det, analyzer, llm_sweep=getattr(a, "sweep", False),
                    keep_cnn=getattr(a, "keep_cnn", False))
 
@@ -63,6 +65,11 @@ def _resolve_config(a):
     a.prefilter = pick(a.prefilter, "CLOOT_PREFILTER", cfg, "prefilter", DEFAULT_PREFILTER)
     a.llm_model = pick(a.llm_model, "CLOOT_LLM_MODEL", cfg, "llm_model", DEFAULT_LLM)
     a.threshold = float(pick(a.threshold, "CLOOT_THRESHOLD", cfg, "threshold", 0.5))
+    if a.llm_model == DEFAULT_LLM and DEFAULT_LLM.endswith("/mlx"):
+        # a locally trained LoRA adapter (train/finetune_llm.py) upgrades the default model
+        adapter = os.path.join(os.path.dirname(DEFAULT_LLM), "lora")
+        if os.path.isdir(_resolve(adapter)):
+            a.llm_model = f"{DEFAULT_LLM}::{adapter}"
     return a
 
 

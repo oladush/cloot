@@ -4,7 +4,7 @@ import os
 import re
 from dataclasses import dataclass, asdict
 
-from .llm import fix_username
+from .llm import fix_destination, fix_username
 
 # scheme://user:password@host — parsed in code because LLMs reliably mangle the split
 # (passwords themselves may contain '@', so the delimiter is the LAST '@' before the host)
@@ -14,6 +14,18 @@ _URL_CRED = re.compile(r"(?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]{0,30}://"
 # ssh/scp/sftp logins without a password in the text (key-based auth): user@host in a command line
 _SSH_CRED = re.compile(r"\b(?:ssh|scp|sftp|rsync)\b[^\n|;&]*?\s(?P<u>[a-z_][a-z0-9_.-]{1,31})"
                        r"@(?P<h>[a-z0-9][a-z0-9.-]+\.[a-z]{2,})")
+
+# ~/.pgpass lines: host:port:database:username:password (leading '#' lines are comments)
+_PGPASS = re.compile(r"(?m)^(?P<h>[^\s:#][^:\s]*):(?P<port>\d{2,5}):(?P<db>[^:\s]+):"
+                     r"(?P<u>[^:\s]+):(?P<v>\S+)$")
+
+# a password keyword near a candidate: the CNN sees only ~64 bytes of left context, so a
+# secret mentioned a line away from the word "пароль" scores ~0 — gate its window anyway
+_KEYWORD = re.compile(r"(?i)(парол|passw|passwd|\bpwd\b|passphrase|пассворд|учётк|учетк|секрет|secret)")
+
+# hosts/IPs (optionally with a port) — for the "exactly one address in the fragment" fallback
+_HOST_TOKEN = re.compile(r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)"
+                         r"(?::\d{1,5})?\b", re.I)
 
 _TOKEN_CONT = re.compile(r"[^\s\"'`,;<>(){}\[\]]")
 _HOSTLIKE = re.compile(r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", re.I)
@@ -177,28 +189,45 @@ class Scanner:
 
     def scan_text(self, text, path="<text>"):
         line_starts = [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]
-        hits = self.det.scan(text, threshold=self.llm_min_cnn if self.analyzer else None)
+        # with an LLM attached, scan deep below the gate: weak hits near a password keyword
+        # still open a window (the CNN's ~64-byte context misses distant keywords)
+        hits = self.det.scan(text, threshold=1e-5 if self.analyzer else None)
         if self.analyzer is None:
             return [Finding(path, _line_of(line_starts, h["start"]), h["value"], h["type"],
                             round(h["score"], 3), "cnn") for h in hits]
+        strong = [h for h in hits if h["score"] >= self.llm_min_cnn]
+        weak = [h for h in hits if h["score"] < self.llm_min_cnn
+                and _KEYWORD.search(text[max(0, h["start"] - 250):h["end"] + 100])]
 
         out = []
 
+        def _addr_like(d):
+            """A concrete address (host/IP/URL), as opposed to a port, label or base64 blob."""
+            return bool(d) and " " not in d and \
+                (bool(_HOSTLIKE.search(d)) or bool(re.search(r"\d{1,3}(?:\.\d{1,3}){3}", d)))
+
         def add(f):
             """Merge with an existing finding for the same secret when the usernames and destinations
-            are compatible (equal, one null, or one contains the other); keep the more specific."""
+            are compatible (equal, one null, or one contains the other); keep the more specific.
+            Overlapping windows make the model re-report one credential with a drifting
+            destination: same secret + same login + a non-address destination is a duplicate,
+            while two concrete addresses (primary/backup hosts) stay separate findings."""
             for g in out:
                 if g.secret != f.secret:
                     continue
-                if g.username and f.username and g.username != f.username \
-                        and not (g.username.startswith(f.username) or f.username.startswith(g.username)):
+                same_user = g.username and f.username and \
+                    (g.username == f.username or g.username.startswith(f.username)
+                     or f.username.startswith(g.username))
+                if g.username and f.username and not same_user:
                     continue
                 d1, d2 = g.destination, f.destination
-                if not (d1 is None or d2 is None or d1 == d2 or d1 in d2 or d2 in d1):
+                compatible = d1 is None or d2 is None or d1 == d2 or d1 in d2 or d2 in d1
+                if not compatible and not (same_user and not (_addr_like(d1) and _addr_like(d2))):
                     continue
                 if f.username and len(f.username) > len(g.username or ""):
                     g.username = f.username
-                if d2 and (d1 is None or len(d2) > len(d1)):
+                if d2 and (d1 is None or (len(d2) > len(d1) and
+                                          (_addr_like(d2) or not _addr_like(d1)))):
                     g.destination = d2
                 g.score = max(g.score, f.score)
                 return
@@ -225,11 +254,22 @@ class Scanner:
                             0.0, "ssh", m.group("u"), m.group("h"),
                             "login without password (key-based auth?)"))
 
+        # .pgpass-style lines: host:port:database:user:password, split exactly in code
+        for m in _PGPASS.finditer(text):
+            url_spans.append((m.start(), m.end()))
+            secret = m.group("v")
+            if _PLACEHOLDER.fullmatch(secret):
+                continue
+            add(Finding(path, _line_of(line_starts, m.start("v")), secret, "password",
+                        round(self.det.classify([secret])[0]["score"], 3), "pgpass",
+                        m.group("u"), m.group("h"),
+                        f"pgpass entry, database {m.group('db')}"))
+
         windows = ([(off, off + len(frag)) for off, frag in chunk_text(text)] if self.llm_sweep
-                   else _gate_windows(text, hits, covered))
+                   else _gate_windows(text, strong + weak, covered))
         for wstart, wend in windows:
             frag = text[wstart:wend]
-            frag_hits = [h for h in hits if wstart <= h["start"] < wend]
+            frag_hits = [h for h in strong if wstart <= h["start"] < wend]
             entries = self.analyzer.analyze(frag, [h["value"] for h in frag_hits])
             by_value = {h["value"]: h for h in hits}
 
@@ -254,17 +294,36 @@ class Scanner:
                     username = None  # hallucinated login
                 dest = e["destination"]
                 if dest and (dest not in text or " " in dest):
-                    dest = None  # hallucinated destination or a prose phrase, not an address
+                    dest = fix_destination(dest, frag)  # snap a retyped host, drop prose
+                if dest and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", dest) and "://" not in dest:
+                    dest = None  # an email address is a contact/username, never a destination
                 if secret:
+                    # a sentence-final '.' glued to the password in prose is not part of it
+                    dot_trimmed = False
+                    if secret.endswith(".") and len(secret) > 4 and \
+                            (pos + len(secret) >= len(text) or text[pos + len(secret)] in " \t\n"):
+                        secret = secret.rstrip(".")
+                        dot_trimmed = True
                     # the model may drop a trailing '!' or '#' that belongs to the password:
-                    # extend to the token boundary and let the CNN pick the more likely value
+                    # extend to the token boundary and let the CNN pick the more likely value,
+                    # but never swallow sentence-final punctuation (a '.' before a space/newline)
                     ext = _extend(text, pos, pos + len(secret))
-                    if ext != secret and not covered(pos, pos + len(ext)):
+                    while ext and ext[-1] in ".,;" and \
+                            (pos + len(ext) >= len(text) or text[pos + len(ext)] in " \t\n"):
+                        ext = ext[:-1]
+                    if ext != secret and not dot_trimmed and not covered(pos, pos + len(ext)):
                         if cnn_score(ext, pos)[0] >= cnn_score(secret, pos)[0]:
                             secret = ext
                     score, source = cnn_score(secret, pos)
                 else:
                     score, source = 0.0, "llm"
+                if dest is None and secret and username is None:
+                    # anonymous secret (wifi, shared) and exactly one address in the
+                    # fragment: it is what the secret unlocks. With a named account the
+                    # model's explicit null wins — "same password as above" has no address.
+                    hosts = {m.group(0) for m in _HOST_TOKEN.finditer(frag)}
+                    if len(hosts) == 1:
+                        dest = hosts.pop()
                 add(Finding(path, _line_of(line_starts, pos), secret, e["kind"],
                             round(score, 3), source, username, dest, e["description"]))
 

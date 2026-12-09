@@ -25,11 +25,15 @@ Hybrid pipeline:
    and scores secret-looking strings.
 2. **LLM** ([Bonsai](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit), 1-bit, local) —
    binds secrets into structured findings `username / secret / destination / kind`,
-   drops placeholders and `os.environ`-style references.
-3. **Deterministic parsing** — connection strings, `ssh user@host`, OpenVPN `remote`
-   hosts are parsed by code, not by a model.
+   drops placeholders and `os.environ`-style references. The few-shot prompt prefix
+   is KV-cached across calls; a locally trained LoRA adapter
+   (`train/finetune_llm.py`) is picked up automatically and lifts the 1.7B model
+   past the stock 8B (49/52 vs 47/52 on the test corpus).
+3. **Deterministic parsing** — connection strings, `ssh user@host`, `.pgpass` lines,
+   OpenVPN `remote` hosts are parsed by code, not by a model.
 4. **Validation** — every LLM value is checked against the file: no verbatim secret,
-   no finding; hallucinated destinations are dropped, truncated secrets are restored.
+   no finding; retyped destinations snap to the closest host-like token, truncated
+   secrets are restored.
 
 ## Quick start
 
@@ -65,7 +69,7 @@ startup header.
 - [Usage](docs/usage.md) — scan/eval flags, exit codes
 - [Configuration](docs/configuration.md) — `cloot.toml`, environment variables, precedence
 - [Quality and limitations](docs/quality.md) — corpus metrics, LLM speed/quality trade-offs
-- [CNN fine-tuning](docs/training.md) — retraining the detector for Russian (`train/`)
+- [Fine-tuning](docs/training.md) — the CNN for Russian, the LLM LoRA adapter (`train/`)
 - [External benchmarks](docs/benchmarks.md) — CredData, CredDetX, wrongsecrets, fixtures
 - [Security policy](SECURITY.md) — private vulnerability reporting; everything runs locally
 
