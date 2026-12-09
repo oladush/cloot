@@ -46,3 +46,27 @@ iteration budget: in our runs 600 iters @ lr 1e-5 on the base mix scored best
 (49/52); heavier mixes and resumed runs overfit the synthetic distribution and
 lost 2–4 points on the corpus. Always compare against
 `cloot eval testdata/corpus` before adopting a new adapter.
+
+## Running the adapter on llama.cpp (GGUF)
+
+The MLX adapter converts to a GGUF LoRA that llama.cpp applies on top of the
+Q1_0 base at inference time (the 1-bit base itself is never fused, so no
+precision is lost):
+
+```bash
+# 1. MLX adapter -> HF PEFT layout (lora_a/lora_b transpose to lora_A/lora_B,
+#    mlx scale 20.0 == lora_alpha 320 at rank 16)
+python3 train/export_lora_hf.py models/bonsai-1.7b/lora .cache/lora_hf
+
+# 2. HF PEFT -> GGUF LoRA (needs a llama.cpp checkout for conversion/ + gguf-py;
+#    --base only needs config/tokenizer files, no weights)
+python3 /path/to/llama.cpp/convert_lora_to_gguf.py \
+    --base models/bonsai-1.7b/mlx \
+    --outfile models/bonsai-1.7b/lora/Bonsai-1.7B-cloot-lora-f16.gguf \
+    --outtype f16 .cache/lora_hf
+```
+
+The CLI picks up `lora/*.gguf` next to the default GGUF model automatically;
+explicitly: `--llm-model "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf::models/bonsai-1.7b/lora/Bonsai-1.7B-cloot-lora-f16.gguf"`
+(`<model.gguf>::<adapter.gguf>`). Requires a llama.cpp build with Q1_0 support
+(b9599+ tested).

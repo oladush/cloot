@@ -10,8 +10,8 @@ that fooled the byte model.
 
 Speed: the system prompt and the user-template preamble are identical for every call, so
 their KV state is prefilled once and reused (MLX: a cached prefix copied per call;
-llama.cpp: cache_prompt). llama.cpp additionally constrains output with a JSON grammar,
-so the answer is always parseable.
+llama.cpp: automatic longest-common-prefix KV reuse between calls). llama.cpp additionally
+constrains output with a JSON grammar, so the answer is always parseable.
 """
 import json
 import re
@@ -118,12 +118,13 @@ class ContextAnalyzer:
     def __init__(self, model_path, max_tokens=900, on_stats=None):
         """on_stats(last_tok_s, avg_tok_s) fires after every generation (for progress UIs).
 
-        model_path: a .gguf file (llama.cpp), an MLX model directory, or
-        "<mlx dir>::<adapter dir>" to load a LoRA adapter (see train/finetune_llm.py).
+        model_path: a .gguf file (llama.cpp), an MLX model directory, or either one with
+        a LoRA adapter appended: "<mlx dir>::<adapter dir>" (train/finetune_llm.py) or
+        "<model.gguf>::<adapter.gguf>" (convert_lora_to_gguf.py).
         """
         self.model_path = model_path
         self.max_tokens = max_tokens
-        self.backend = "llama" if str(model_path).endswith(".gguf") else "mlx"
+        self.backend = "llama" if str(model_path).partition("::")[0].endswith(".gguf") else "mlx"
         self.on_stats = on_stats
         self.tokens = 0
         self.gen_seconds = 0.0
@@ -134,7 +135,9 @@ class ContextAnalyzer:
         if self.backend == "llama":
             if self._llama is None:
                 from llama_cpp import Llama
-                self._llama = Llama(model_path=self.model_path, n_ctx=8192, verbose=False)
+                path, _, adapter = str(self.model_path).partition("::")
+                self._llama = Llama(model_path=path, lora_path=adapter or None,
+                                    n_ctx=8192, verbose=False)
         elif self._model is None:
             from mlx_lm import load
             path, _, adapter = str(self.model_path).partition("::")
@@ -177,7 +180,6 @@ class ContextAnalyzer:
             t0 = time.perf_counter()
             r = self._llama.create_completion(
                 prompt, max_tokens=max_tokens, temperature=0.0, stop=["<|im_end|>"],
-                cache_prompt=True,  # the system prompt is shared by all calls
                 grammar=_grammar())
             self._record(r.get("usage", {}).get("completion_tokens", 0), time.perf_counter() - t0)
             return r["choices"][0]["text"]

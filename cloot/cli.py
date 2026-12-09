@@ -65,11 +65,18 @@ def _resolve_config(a):
     a.prefilter = pick(a.prefilter, "CLOOT_PREFILTER", cfg, "prefilter", DEFAULT_PREFILTER)
     a.llm_model = pick(a.llm_model, "CLOOT_LLM_MODEL", cfg, "llm_model", DEFAULT_LLM)
     a.threshold = float(pick(a.threshold, "CLOOT_THRESHOLD", cfg, "threshold", 0.5))
-    if a.llm_model == DEFAULT_LLM and DEFAULT_LLM.endswith("/mlx"):
-        # a locally trained LoRA adapter (train/finetune_llm.py) upgrades the default model
-        adapter = os.path.join(os.path.dirname(DEFAULT_LLM), "lora")
-        if os.path.isdir(_resolve(adapter)):
-            a.llm_model = f"{DEFAULT_LLM}::{adapter}"
+    if a.llm_model == DEFAULT_LLM:
+        # a locally trained LoRA adapter (train/finetune_llm.py) upgrades the default model:
+        # the MLX adapter dir next to the MLX model, or any *.gguf adapter for llama.cpp
+        lora = os.path.join(os.path.dirname(DEFAULT_LLM), "lora")
+        lora = _resolve(lora)
+        if DEFAULT_LLM.endswith("/mlx") and os.path.isdir(lora):
+            a.llm_model = f"{DEFAULT_LLM}::{lora}"
+        elif DEFAULT_LLM.endswith(".gguf"):
+            import glob
+            adapters = sorted(glob.glob(os.path.join(lora, "*.gguf")))
+            if adapters:
+                a.llm_model = f"{DEFAULT_LLM}::{adapters[0]}"
     return a
 
 

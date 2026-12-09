@@ -19,6 +19,7 @@ Test corpus, 52 ground-truth pairs:
 | model | backend | time | score |
 |---|---|---|---|
 | [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) + LoRA | MLX (macOS default, adapter picked up automatically) | 25 s | **49/52** |
+| [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) + LoRA | gguf (same adapter converted to GGUF, see [fine-tuning](training.md)) | 100 s | **49/52** |
 | [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-mlx-1bit) | MLX | 25 s | 41/52 |
 | [Bonsai-8B](https://huggingface.co/prism-ml/Bonsai-8B-mlx-1bit) | MLX | 74 s | 47/52 |
 | [Bonsai-1.7B](https://huggingface.co/prism-ml/Bonsai-1.7B-gguf) | gguf (Linux/CPU default) | 59 s | 42/52 |
@@ -26,8 +27,10 @@ Test corpus, 52 ground-truth pairs:
 
 A locally trained 1.7B + LoRA (`train/finetune_llm.py`, see
 [CNN & LLM fine-tuning](training.md)) beats the stock 8B at a third of its
-latency. Switch models via `--llm-model` or `cloot.toml`. Vanilla Qwen3-1.7B
-without thinking is not suitable for this task (22/52).
+latency, and the adapter transfers to llama.cpp (GGUF) at full quality — the
+Linux/CPU default gets the same 49/52. Switch models via `--llm-model` or
+`cloot.toml`. Vanilla Qwen3-1.7B without thinking is not suitable for this
+task (22/52).
 
 ## Limitations
 

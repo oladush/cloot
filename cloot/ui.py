@@ -34,7 +34,7 @@ def describe_models(model, prefilter, llm_model):
     import os
 
     def short(p):
-        p = p.strip()
+        p = p.strip().partition("::")[0]  # drop a "::adapter" suffix, the base names the model
         parts = p.rstrip("/").split("/")
         if p.endswith(".onnx") and len(parts) >= 3:
             return "/".join(parts[-3:-1])  # models/onnx/ru/default/model_int8.onnx -> ru/default
@@ -46,7 +46,7 @@ def describe_models(model, prefilter, llm_model):
     if llm_model in ("", "off"):
         llm = "off"
     else:
-        llm = f"{short(llm_model)} [{'llama.cpp' if llm_model.endswith('.gguf') else 'mlx'}]"
+        llm = f"{short(llm_model)} [{'llama.cpp' if llm_model.partition('::')[0].endswith('.gguf') else 'mlx'}]"
     pre = short(prefilter) if prefilter else "off"
     return f"cnn: {cnn} · prefilter: {pre} · llm: {llm}"
 
