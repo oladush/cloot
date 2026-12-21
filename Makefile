@@ -8,9 +8,11 @@ DL   := /tmp/cloot-models
 # platform -> default LLM asset (mirrors the markers in pyproject.toml)
 ifeq ($(shell uname -s)-$(shell uname -m),Darwin-arm64)
 LLM_ASSET   := cloot-bonsai-1.7b-mlx.tar.gz
+LORA_ASSET  := cloot-bonsai-1.7b-lora-mlx.tar.gz
 LLM8B_ASSET := cloot-bonsai-8b-mlx.tar.gz
 else
 LLM_ASSET   := Bonsai-1.7B-Q1_0.gguf
+LORA_ASSET  := Bonsai-1.7B-cloot-lora-f16.gguf
 LLM8B_ASSET := Bonsai-8B.gguf
 endif
 
@@ -19,14 +21,19 @@ endif
 help: ## list targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-models: ## download the CNN models + the default LLM for this platform
-	gh release download models-v1 --repo oladush/cloot -p cloot-onnx.tar.gz -p $(LLM_ASSET) --dir $(DL) --clobber
+models: ## download the CNN models + the default LLM and its LoRA adapter
+	gh release download models-v1 --repo oladush/cloot -p cloot-onnx.tar.gz -p $(LLM_ASSET) -p $(LORA_ASSET) --dir $(DL) --clobber
 	mkdir -p $(DATA)
 	tar -xzf $(DL)/cloot-onnx.tar.gz -C $(DATA)
 	@if [ "$(suffix $(LLM_ASSET))" = ".gguf" ]; then \
 		mkdir -p $(DATA)/models/bonsai-1.7b && mv $(DL)/$(LLM_ASSET) $(DATA)/models/bonsai-1.7b/; \
 	else \
 		tar -xzf $(DL)/$(LLM_ASSET) -C $(DATA); \
+	fi
+	@if [ "$(suffix $(LORA_ASSET))" = ".gguf" ]; then \
+		mkdir -p $(DATA)/models/bonsai-1.7b/lora && mv $(DL)/$(LORA_ASSET) $(DATA)/models/bonsai-1.7b/lora/; \
+	else \
+		tar -xzf $(DL)/$(LORA_ASSET) -C $(DATA); \
 	fi
 	@echo "models -> $(DATA)"
 

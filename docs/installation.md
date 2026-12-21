@@ -29,22 +29,32 @@ Models are downloaded separately and live in the data dir `~/.local/share/cloot`
 flags, `cloot.toml` and the built-in defaults are resolved against the cwd first,
 then this directory (from a source checkout, `models/` in the repo root keeps working).
 
-From a checkout, `make models` runs the whole download below, picking the LLM asset
-for your platform automatically (`make models-8b` adds the quality 8B option):
+From a checkout, `make models` runs the whole download below, picking the LLM and
+its pretrained LoRA adapter for your platform automatically (`make models-8b` adds
+the quality 8B option):
 
 ```bash
 DATA="${CLOOT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/cloot}"
 mkdir -p "$DATA" && cd "$DATA"
 
-# models — assets of the models-v1 release (requires gh: https://cli.github.com):
-gh release download models-v1 --repo oladush/cloot --dir /tmp/cloot-modelstar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN detectors (required)
-mkdir -p models/bonsai-1.7b
+# models — assets of the models-v1 release (requires gh: https://cli.github.com)
+gh release download models-v1 --repo oladush/cloot --dir /tmp/cloot-models --clobber
+tar -xzf /tmp/cloot-models/cloot-onnx.tar.gz                                    # CNN detectors (required)
+mkdir -p models/bonsai-1.7b/lora
 mv /tmp/cloot-models/Bonsai-1.7B-Q1_0.gguf models/bonsai-1.7b/                  # LLM, default on Linux/CPU
+mv /tmp/cloot-models/Bonsai-1.7B-cloot-lora-f16.gguf models/bonsai-1.7b/lora/   # LoRA, llama.cpp (49/52 vs 42/52)
 tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-mlx.tar.gz                         # LLM, default on macOS (MLX, fast)
+tar -xzf /tmp/cloot-models/cloot-bonsai-1.7b-lora-mlx.tar.gz                    # LoRA, MLX (49/52 vs 41/52)
 tar -xzf /tmp/cloot-models/cloot-bonsai-8b-mlx.tar.gz                           # macOS, quality option (47/52 vs 41/52)
 mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/ 2>/dev/null || \
   { mkdir -p models/bonsai-8b && mv /tmp/cloot-models/Bonsai-8B.gguf models/bonsai-8b/; }  # optional: quality CPU option
 ```
+
+The LoRA adapters are also available separately:
+`cloot-bonsai-1.7b-lora-mlx.tar.gz` (macOS) and
+`Bonsai-1.7B-cloot-lora-f16.gguf` (llama.cpp). Extract or place them into
+`models/bonsai-1.7b/lora/`; the CLI picks up the adapter for the default model
+automatically.
 
 Without `gh`, the same files are available at direct URLs:
 `https://github.com/oladush/cloot/releases/download/models-v1/<file_name>`.

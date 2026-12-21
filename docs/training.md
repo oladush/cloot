@@ -49,7 +49,9 @@ lost 2–4 points on the corpus. Always compare against
 
 ## Running the adapter on llama.cpp (GGUF)
 
-The MLX adapter converts to a GGUF LoRA that llama.cpp applies on top of the
+Prebuilt MLX and GGUF LoRA adapters are attached to the `models-v1` release;
+`make models` downloads the one matching your platform. To rebuild it yourself,
+the MLX adapter converts to a GGUF LoRA that llama.cpp applies on top of the
 Q1_0 base at inference time (the 1-bit base itself is never fused, so no
 precision is lost):
 
