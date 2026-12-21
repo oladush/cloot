@@ -20,6 +20,12 @@ credited in the changelog unless you prefer to stay anonymous.
 - The scanner reads untrusted input (arbitrary files). Bugs that let a crafted file
   crash the tool are regular issues; bugs leading to code execution or data
   exfiltration from the scanning machine are vulnerabilities — report them privately.
+- KeePass headers are parsed in-house before any key derivation so unauthenticated
+  Argon2 memory/iteration or AES round counts can be bounded up front. Decryption with
+  `pykeepass` runs in a fresh subprocess with a wall timeout, an address-space limit on
+  Linux, bounded streaming zlib decompression and a hardened non-entity-expanding XML
+  parser on all platforms. Keyfile XML is parsed with `defusedxml` in the parent and only
+  32-byte key material is passed to the worker. Original database files are never written.
 
 ## Supported versions
 

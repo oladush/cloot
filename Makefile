@@ -16,7 +16,7 @@ LORA_ASSET  := Bonsai-1.7B-cloot-lora-f16.gguf
 LLM8B_ASSET := Bonsai-8B.gguf
 endif
 
-.PHONY: help models models-8b eval train bench build clean
+.PHONY: help models models-8b eval test train bench build clean
 
 help: ## list targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -48,6 +48,9 @@ models-8b: ## download the quality 8B LLM (optional)
 
 eval: ## evaluate against the test corpus (full pipeline)
 	python3 -m cloot eval testdata/corpus
+
+test: ## run unit tests (KeePass tests skip unless the keepass extra is installed)
+	python3 -m unittest discover -s tests -v
 
 train: ## fine-tune the CNN for Russian -> models/onnx/ru/
 	python3 train/finetune.py --size all --docs 12000 --epochs 4

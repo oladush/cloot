@@ -92,6 +92,32 @@ Scanner-flagged strings: {hints}
 
 Extract the credentials as JSON."""
 
+DB_SYSTEM = """You select master-password or passphrase candidates for one specific password database. \
+Input contains the database name and evidence snippets copied from other files.
+
+Rules:
+- Copy each selected password character for character from the evidence text. Never invent, complete or shorten a password.
+- Select only strings the text links to THIS database: near its file name, path, a KeePass/master-password mention, \
+or in a note explaining this database's password. A password explicitly said to belong to another service is not a candidate, \
+unless the text explicitly says that password is reused for this database.
+- Ignore placeholders, environment variable names and mere words like "password" or "пароль".
+- Answer with a JSON array of strings only, no prose, no markdown fences. At most 10 strings. If no candidate is linked, return []."""
+
+DB_USER_TMPL = """<evidence>
+{fragment}
+</evidence>
+
+Return the master-password candidates for this database as a JSON array of strings."""
+
+_DB_SHOTS = [
+    ("Database: vault.kdbx\nFile: ops/README.txt\nМастер-пароль от vault.kdbx: M@ster_77! Пароль от вики WikiPass_999, к базе отношения не имеет.",
+     '["M@ster_77!"]'),
+    ("Database: /loot/backup.kdbx\nFile: chat.txt\nИван: пароль от вики WikiPass_999.\nМария: для backup.kdbx используй другой мастер\nМария: Pr0d_Backup#2026",
+     '["Pr0d_Backup#2026"]'),
+    ("Database: closed.kdbx\nFile: notes.txt\nПароль от вики WikiPass_999. Мастер-пароль от closed.kdbx нигде не записан.",
+     '[]'),
+]
+
 
 def _messages(fragment, hints):
     return [{"role": "system", "content": SYSTEM},
@@ -113,6 +139,19 @@ _SCHEMA = {
     },
 }
 
+_DB_SCHEMA = {"type": "array", "items": {"type": "string"}}
+
+
+def _messages_for(profile, fragment, hints=()):
+    if profile == "db":
+        msgs = [{"role": "system", "content": DB_SYSTEM}]
+        for shot_u, shot_a in _DB_SHOTS:
+            msgs.append({"role": "user", "content": DB_USER_TMPL.format(fragment=shot_u)})
+            msgs.append({"role": "assistant", "content": shot_a})
+        msgs.append({"role": "user", "content": DB_USER_TMPL.format(fragment=fragment)})
+        return msgs
+    return _messages(fragment, hints)
+
 
 class ContextAnalyzer:
     def __init__(self, model_path, max_tokens=900, on_stats=None):
@@ -129,7 +168,7 @@ class ContextAnalyzer:
         self.tokens = 0
         self.gen_seconds = 0.0
         self._model = self._tok = self._llama = None
-        self._prefix_tokens = self._prefix_cache = self._post = None
+        self._prefixes = {}
 
     def _ensure(self):
         if self.backend == "llama":
@@ -142,22 +181,24 @@ class ContextAnalyzer:
             from mlx_lm import load
             path, _, adapter = str(self.model_path).partition("::")
             self._model, self._tok = load(path, adapter_path=adapter or None)
-            self._build_prefix()
+            self._build_prefix("credentials")
 
-    def _build_prefix(self):
-        """The system message and the few-shot turns are the same for every call:
-        prefill them into a KV cache once; each call then only encodes its fragment."""
+    def _build_prefix(self, profile="credentials"):
+        """Cache the static system prompt per task profile so each call only prefills its fragment."""
         import mlx.core as mx
         from mlx_lm.models.cache import make_prompt_cache
+        if profile in self._prefixes:
+            return
         marker = "\x00"
         rendered = self._tok.apply_chat_template(
-            _messages(marker, []),
+            _messages_for(profile, marker, []),
             tokenize=False, add_generation_prompt=True, enable_thinking=False)
-        pre, self._post = rendered.split(marker, 1)
-        self._prefix_tokens = self._encode(pre)
-        self._prefix_cache = make_prompt_cache(self._model)
-        self._model(mx.array([self._prefix_tokens]), cache=self._prefix_cache)
-        mx.eval([s for c in self._prefix_cache for s in c.state])
+        pre, _ = rendered.split(marker, 1)
+        prefix_tokens = self._encode(pre)
+        prefix_cache = make_prompt_cache(self._model)
+        self._model(mx.array([prefix_tokens]), cache=prefix_cache)
+        mx.eval([s for c in prefix_cache for s in c.state])
+        self._prefixes[profile] = (prefix_tokens, prefix_cache)
 
     def _encode(self, s):
         add_special = self._tok.bos_token is None or not s.startswith(self._tok.bos_token)
@@ -170,7 +211,7 @@ class ContextAnalyzer:
             if self.on_stats:
                 self.on_stats(n_tokens / seconds, self.tokens / self.gen_seconds)
 
-    def _generate(self, msgs, max_tokens):
+    def _generate(self, msgs, max_tokens, profile="credentials"):
         import time
         if self.backend == "llama":
             # llama-cpp-python has no chat_template_kwargs, so build the qwen3 ChatML
@@ -180,26 +221,28 @@ class ContextAnalyzer:
             t0 = time.perf_counter()
             r = self._llama.create_completion(
                 prompt, max_tokens=max_tokens, temperature=0.0, stop=["<|im_end|>"],
-                grammar=_grammar())
+                grammar=_grammar(_DB_SCHEMA if profile == "db" else _SCHEMA))
             self._record(r.get("usage", {}).get("completion_tokens", 0), time.perf_counter() - t0)
             return r["choices"][0]["text"]
         import copy
         import mlx.core as mx
         from mlx_lm import stream_generate
         from mlx_lm.models.cache import trim_prompt_cache
+        self._build_prefix(profile)
+        prefix_tokens, prefix_cache = self._prefixes[profile]
         prompt = self._tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
                                                enable_thinking=False)
         tokens = self._encode(prompt)
         # reuse the prefilled prefix; if tokenization at the seam differs, keep only
         # the common part of the cached prefix and re-encode the rest
         common = 0
-        for a, b in zip(tokens, self._prefix_tokens):
+        for a, b in zip(tokens, prefix_tokens):
             if a != b:
                 break
             common += 1
-        cache = copy.deepcopy(self._prefix_cache)
-        if common < len(self._prefix_tokens):
-            trim_prompt_cache(cache, len(self._prefix_tokens) - common)
+        cache = copy.deepcopy(prefix_cache)
+        if common < len(prefix_tokens):
+            trim_prompt_cache(cache, len(prefix_tokens) - common)
         t0 = time.perf_counter()
         text, n = [], 0
         for resp in stream_generate(self._model, self._tok, prompt=mx.array(tokens[common:]),
@@ -215,25 +258,37 @@ class ContextAnalyzer:
         hints = [h if len(h) <= 60 else h[:57] + "..." for h in hints[:40]]
         # short answers for short hint lists: a JSON entry is ~60 tokens
         max_tokens = min(self.max_tokens, 160 + 100 * min(len(hints) + 1, 8))
-        msgs = _messages(fragment, hints)
+        msgs = _messages_for("credentials", fragment, hints)
         # grammar guarantees the prefix on llama.cpp; elsewhere anchor the answer to the
         # JSON array by prefilling '[' — small models otherwise echo few-shot values
         prefix = "" if self.backend == "llama" else "["
         return _parse_entries(prefix + self._generate(msgs, max_tokens))
 
+    def analyze_db_context(self, fragment):
+        """Return verbatim candidate master-password strings selected from context."""
+        self._ensure()
+        msgs = _messages_for("db", fragment)
+        raw = self._generate(msgs, min(700, max(200, self.max_tokens)), profile="db")
+        passwords = []
+        for pw in _decode_json_array(raw):
+            if isinstance(pw, str) and 0 < len(pw) <= 512 and pw not in passwords and len(passwords) < 25:
+                passwords.append(pw)
+        return passwords
 
-_grammar_cache = []
+
+_grammar_cache = {}
 
 
-def _grammar():
+def _grammar(schema=_SCHEMA):
     """JSON-schema grammar for llama.cpp: output is always a parseable array. None on failure."""
-    if not _grammar_cache:
+    key = json.dumps(schema, sort_keys=True)
+    if key not in _grammar_cache:
         try:
             from llama_cpp.llama_grammar import LlamaGrammar
-            _grammar_cache.append(LlamaGrammar.from_json_schema(json.dumps(_SCHEMA)))
+            _grammar_cache[key] = LlamaGrammar.from_json_schema(json.dumps(schema))
         except Exception:
-            _grammar_cache.append(None)
-    return _grammar_cache[0]
+            _grammar_cache[key] = None
+    return _grammar_cache[key]
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.S)
@@ -241,7 +296,7 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 _OBJ = re.compile(r"\{[^{}]*\}")
 
 
-def _parse_entries(raw):
+def _decode_json_array(raw):
     text = _THINK.sub("", raw)
     m = _FENCE.search(text)
     if m:
@@ -249,9 +304,14 @@ def _parse_entries(raw):
     data = None
     start = text.find("[")
     if start >= 0:
-        # tolerate trailing prose: try successively shorter prefixes ending at ']'
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(text[start:])
+            if isinstance(parsed, list):
+                data = parsed
+        except json.JSONDecodeError:
+            pass
         end = len(text)
-        while True:
+        while data is None:
             end = text.rfind("]", start, end)
             if end < 0:
                 break
@@ -274,6 +334,11 @@ def _parse_entries(raw):
         return []
     if data and all(isinstance(x, list) for x in data):
         data = [e for sub in data for e in sub]  # a doubled '[' from the answer anchor
+    return data
+
+
+def _parse_entries(raw):
+    data = _decode_json_array(raw)
     out = []
     for e in data:
         if not isinstance(e, dict):

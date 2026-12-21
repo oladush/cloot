@@ -24,9 +24,10 @@ BANNER = r"""
 TAGLINE = "creds + loot · contextual credential extraction"
 
 KIND_STYLE = {"password": "bold red", "api_key": "magenta", "token": "magenta",
-              "private_key": "bold red", "login": "cyan", "generic": "white"}
+              "private_key": "bold red", "login": "cyan", "generic": "white",
+              "credential_store": "bold cyan"}
 SRC_STYLE = {"cnn+llm": "bold green", "llm": "dodger_blue1", "url": "magenta",
-             "ssh": "cyan", "cnn": "yellow"}
+             "ssh": "cyan", "cnn": "yellow", "kdbx": "bold cyan"}
 
 
 def describe_models(model, prefilter, llm_model):
@@ -92,14 +93,17 @@ def render_file(file, fs, show=False):
     t.add_column("note", style="dim italic", overflow="fold", ratio=3, min_width=10)
     for f in fs:
         secret = f.secret if show else mask(f.secret)
-        t.add_row(str(f.line),
+        note = f.description or ""
+        if f.entry_path:
+            note = f.entry_path + (f" — {note}" if note else "")
+        t.add_row(str(f.line) if f.line is not None else "—",
                   f"[{KIND_STYLE.get(f.kind, 'white')}]{f.kind}[/]",
                   f"{f.score:.2f}",
                   f"[{SRC_STYLE.get(f.source, 'white')}]{f.source}[/]",
                   f.username or "—",
                   f"[bold]{secret}[/]" if secret else "—",
                   f.destination or "—",
-                  f.description or "")
+                  note)
     console.print(Panel(t, title=f"[bold cyan]{file}", title_align="left",
                         border_style="dim blue", padding=(0, 1)))
 
@@ -110,9 +114,14 @@ def render_summary(findings):
         return
     files = len({f.file for f in findings})
     n_confirmed = sum(1 for f in findings if f.source == "cnn+llm")
+    stores = sum(1 for f in findings if f.record_type == "artifact")
+    verified_store_creds = sum(1 for f in findings if f.container and f.verified)
+    extra = f" · [cyan]{stores} store(s)[/]" if stores else ""
+    if verified_store_creds:
+        extra += f" · [bold green]{verified_store_creds}[/] verified store creds"
     console.print(f"  [bold]{len(findings)}[/] finding(s) in [bold]{files}[/] file(s)"
                   f" · [bold green]{n_confirmed}[/] confirmed by LLM"
-                  f" · [dim]{sum(1 for f in findings if f.secret is None)} login-only[/]")
+                  f" · [dim]{sum(1 for f in findings if f.record_type == 'credential' and f.secret is None)} login-only[/]" + extra)
 
 
 def findings_table(findings, show=False):

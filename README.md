@@ -31,15 +31,20 @@ Hybrid pipeline:
    past the stock 8B (49/52 vs 47/52 on the test corpus).
 3. **Deterministic parsing** — connection strings, `ssh user@host`, `.pgpass` lines,
    OpenVPN `remote` hosts are parsed by code, not by a model.
-4. **Validation** — every LLM value is checked against the file: no verbatim secret,
-   no finding; retyped destinations snap to the closest host-like token, truncated
-   secrets are restored.
+4. **KeePass stores** — `.kdbx` (and legacy `.kdb` detection) is found by file signature,
+   linked across files to nearby master-password notes and keyfiles, and opened with a
+   verified password/keyfile. Inner fields come from the parser; `Notes` and custom
+   fields go through context analysis. Needs the `keepass` extra to open.
+5. **Validation** — every LLM value is checked verbatim against its source fragment
+   (or database snippet): no verbatim secret, no finding; master passwords are reported
+   as verified only after an actual database unlock.
 
 ## Quick start
 
 ```bash
 # install as a tool (pipx): macOS/Apple Silicon -> [mlx], Linux/CPU -> [llamacpp]
-pipx install 'cloot[mlx] @ git+https://github.com/oladush/cloot.git'
+# add ,keepass to open KeePass .kdbx files (detection works without it)
+pipx install 'cloot[mlx,keepass] @ git+https://github.com/oladush/cloot.git'
 
 # download the models into ~/.local/share/cloot
 # (make models from a checkout, or see docs/installation.md)
@@ -48,8 +53,10 @@ pipx install 'cloot[mlx] @ git+https://github.com/oladush/cloot.git'
 ```bash
 cloot scan path/to/loot/          # scan files/directories
 cloot scan loot/ --json           # JSONL output
-cloot scan big_repo/ --no-llm     # CNN only, very fast
+cloot scan big_repo/ --no-llm     # CNN only, very fast (KeePass still unlocks from context)
+cloot scan loot/ --no-db-unlock   # detect KeePass stores without trying to open them
 cloot eval testdata/corpus        # evaluate against a corpus with ground_truth.json
+make test                        # unit tests (KDBX fixtures generated on the fly)
 ```
 
 Sample output:

@@ -1,7 +1,7 @@
 """Optional configuration: ./cloot.toml or ~/.config/cloot/config.toml.
 
 Precedence: CLI flag > environment variable (CLOOT_MODEL, CLOOT_PREFILTER,
-CLOOT_LLM_MODEL, CLOOT_THRESHOLD) > config file > built-in default.
+CLOOT_LLM_MODEL, CLOOT_THRESHOLD, CLOOT_DB_*) > config file > built-in default.
 
 Example cloot.toml:
     model = "models/onnx/ru/default/model_int8.onnx,models/onnx/ru/large/model_int8.onnx"
@@ -34,3 +34,17 @@ def pick(flag_value, env_name, cfg, key, default):
     if key in cfg:
         return cfg[key]
     return default
+
+
+def pick_bool(flag_value, env_name, cfg, key, default):
+    v = pick(flag_value, env_name, cfg, key, default)
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    s = str(v).strip().lower()
+    if s in ("1", "true", "yes", "on"):
+        return True
+    if s in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"invalid boolean value for {key}: {v!r}")

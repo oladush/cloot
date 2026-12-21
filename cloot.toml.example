@@ -9,3 +9,12 @@ prefilter = "models/onnx/ru/tiny/model_int8.onnx"
 llm_model = "models/bonsai-1.7b/Bonsai-1.7B-Q1_0.gguf"
 # CNN output threshold
 threshold = 0.5
+
+# KeePass KDBX detection and context-assisted unlocking (install cloot[keepass])
+# Requires pykeepass + defusedxml to open; header/KDF limits are checked before KDF.
+db_unlock = true
+max_db_candidates = 32
+db_unlock_timeout = 30.0
+db_total_timeout = 300.0
+db_max_kdf_memory_mb = 256
+db_max_aes_rounds = 100000000

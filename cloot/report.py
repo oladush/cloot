@@ -15,11 +15,18 @@ def render_console(findings, show=False, out=sys.stdout):
         return
     for f in findings:
         secret = f.secret if show else mask(f.secret)
-        print(f"{f.file}:{f.line}  [{f.source} {f.score:.2f}]  {f.kind}", file=out)
+        loc = f"{f.file}:{f.line}" if f.line is not None else f.file
+        print(f"{loc}  [{f.source} {f.score:.2f}]  {f.kind}", file=out)
+        if f.record_type == "artifact":
+            if f.description:
+                print(f"    {f.description}", file=out)
+            continue
         parts = []
+        if f.entry_path:
+            parts.append(f"entry: {f.entry_path}")
         if f.username:
             parts.append(f"user: {f.username}")
-        parts.append(f"secret: {secret}")
+        parts.append(f"secret: {secret if secret is not None else '-'}")
         if f.destination:
             parts.append(f"dest: {f.destination}")
         print("    " + "   ".join(parts), file=out)

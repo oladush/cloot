@@ -1,5 +1,5 @@
 # Development install (metadata and extras live in pyproject.toml):
-#   pip install -r requirements.txt   ==   pip install -e .[llm]
+#   pip install -r requirements.txt   ==   pip install -e .[llm,keepass]
 # [llm] pulls the platform LLM backend: mlx-lm on Apple Silicon Macs, llama-cpp-python elsewhere.
-# `scan --no-llm` works without either; the CNN training extra is .[train].
--e .[llm]
+# [keepass] enables opening KDBX stores (detection works without it). `scan --no-llm` works without LLM deps.
+-e .[llm,keepass]

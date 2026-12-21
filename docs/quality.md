@@ -37,7 +37,11 @@ task (22/52).
 - LLM stage: Bonsai-1.7B via MLX on Apple Silicon, Bonsai-1.7B via llama.cpp on
   Linux/CPU (defaults can be overridden with `--llm-model` or `cloot.toml`).
   Without an LLM, use `--no-llm` (CNN only, no context binding).
-- Files larger than 2 MB are skipped; binary files are skipped.
+- Text files larger than 2 MB are skipped; non-KeePass binary files are skipped.
+  KeePass files are inspected separately (default max 64 MB) and can be larger or
+  arbitrarily renamed. Legacy `.kdb` is detect-only; attachments and Windows user
+  account (DPAPI) database protection are not handled in this stage. Automatically
+  linked keyfiles use `.key`/`.keyx` extensions; use `--db-keyfile` for another name.
 - The LLM reads only windows around CNN hits (CNN as the prefilter): ±600
   characters around every hit scoring ≥ 0.05, plus windows around weaker
   candidates (down to 1e-5) when a password keyword ("пароль", "password",

@@ -2,8 +2,11 @@
 import bisect
 import os
 import re
+import time
 from dataclasses import dataclass, asdict
 
+from .artifacts import EvidenceStore, discover_inventory
+from .kdbx import DEFAULT_MAX_ENTRIES, Attempt, KdfLimits, load_keyfile, open_kdbx
 from .llm import fix_destination, fix_username
 
 # scheme://user:password@host — parsed in code because LLMs reliably mangle the split
@@ -60,19 +63,24 @@ GATE_WIN = 600  # chars of context around a CNN hit sent to the LLM in gated mod
 @dataclass
 class Finding:
     file: str
-    line: int
-    secret: str
+    line: int | None
+    secret: str | None
     kind: str
     score: float
-    source: str                      # "cnn+llm" | "llm" | "cnn"
+    source: str                      # "cnn+llm" | "llm" | "cnn" | "kdbx" | "url" | "ssh" | "pgpass"
     username: str | None = None
     destination: str | None = None
     description: str | None = None
+    record_type: str = "credential"  # "credential" | "artifact"
+    container: str | None = None
+    entry_path: str | None = None
+    verified: bool | None = None
+    metadata: dict | None = None
 
     def to_dict(self, mask_secret=True):
         d = asdict(self)
-        if mask_secret:
-            d["secret"] = mask(d["secret"])
+        if mask_secret and self.secret is not None:
+            d["secret"] = mask(self.secret)
         return d
 
 
@@ -98,7 +106,8 @@ def read_text(path):
     try:
         if os.path.getsize(path) > MAX_BYTES:
             return None
-        raw = open(path, "rb").read()
+        with open(path, "rb") as f:
+            raw = f.read()
     except OSError:
         return None
     if b"\x00" in raw[:4096]:
@@ -160,26 +169,269 @@ def _gate_windows(text, hits, covered):
 
 
 class Scanner:
-    def __init__(self, detector, analyzer=None, llm_min_cnn=0.05, llm_sweep=False, keep_cnn=False):
-        """The CNN is the prefilter: it finds leaked-secret candidates, the LLM only reads the
-        context around them. llm_min_cnn: CNN score at which a hit gates its context window
-        into the LLM. llm_sweep: send every chunk to the LLM instead (slow, recall-first).
-        keep_cnn: also report CNN hits the LLM did not confirm (source "cnn")."""
+    def __init__(self, detector, analyzer=None, llm_min_cnn=0.05, llm_sweep=False, keep_cnn=False,
+                 db_unlock=True, max_db_candidates=32, db_unlock_timeout=30.0,
+                 db_total_timeout=300.0, db_kdf_limits=None, db_password=None, db_keyfile=None,
+                 db_max_entries=DEFAULT_MAX_ENTRIES):
+        """The CNN is the prefilter for text. KeePass databases are inventoried separately and
+        linked to cross-file password/keyfile evidence; opening is cryptographically verified."""
         self.det = detector
         self.analyzer = analyzer
         self.llm_min_cnn = llm_min_cnn
         self.llm_sweep = llm_sweep
         self.keep_cnn = keep_cnn
+        self.db_unlock = db_unlock
+        self.max_db_candidates = max(1, int(max_db_candidates))
+        self.db_unlock_timeout = max(0.1, float(db_unlock_timeout))
+        self.db_total_timeout = max(0.1, float(db_total_timeout))
+        self.db_limits = db_kdf_limits or KdfLimits()
+        self.db_password = db_password
+        self.db_keyfile = db_keyfile
+        self.db_max_entries = max(1, int(db_max_entries))
+        self._manual_key_material = None
+        if db_keyfile:
+            try:
+                self._manual_key_material = load_keyfile(db_keyfile)
+            except Exception:
+                self._manual_key_material = None
 
     def iter_paths(self, paths, progress=None):
-        """Yield (path, findings) file by file, so callers can stream results."""
+        """Yield (path, findings) file by file, then per discovered credential database."""
+        paths = list(paths)
+        inv = discover_inventory(paths, self.db_limits)
+        if not inv.artifacts:
+            for path in iter_files(paths):
+                text = read_text(path)
+                if not text or not text.strip():
+                    continue
+                if progress:
+                    progress(path)
+                yield path, self.scan_text(text, path)
+            return
+
+        evidence = EvidenceStore(inv)
         for path in iter_files(paths):
             text = read_text(path)
             if not text or not text.strip():
                 continue
+            evidence.add_text(path, text)
             if progress:
                 progress(path)
             yield path, self.scan_text(text, path)
+
+        for path, fs in self._scan_artifacts(inv, evidence, progress).items():
+            if fs:
+                yield path, fs
+
+    def scan_file(self, path, context_paths=None):
+        """Scan one file (including a binary store), optionally using sibling files as context."""
+        target = os.path.normpath(path)
+        roots = context_paths if context_paths is not None else [os.path.dirname(os.path.abspath(path))]
+        return [f for f in self.scan_paths(roots) if os.path.normpath(f.file) == target]
+
+    @staticmethod
+    def _merge_attempts(attempts, budget):
+        out, seen = [], set()
+        for a in attempts:
+            key = (a.password, a.key_material)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(a)
+            if len(out) >= budget:
+                break
+        return out
+
+    def _build_attempts(self, pwds, key_items, manual_pw, manual_km):
+        """Order (password, keyfile) combinations; budget counts actual KDF attempts."""
+        manual_pws = [manual_pw] if manual_pw is not None else []
+        manual_kms = [(manual_km, self.db_keyfile)] if manual_km is not None else []
+        attempts = []
+        if manual_pw is not None and manual_km is not None:
+            attempts.append(Attempt(manual_pw, manual_km, self.db_keyfile))
+        for mp in manual_pws:
+            attempts.append(Attempt(mp, None, None))
+        for km, label in manual_kms:
+            attempts.append(Attempt(None, km, label))
+
+        # Keyfile-only credentials are cheap to test first (a few KDF evaluations).
+        for km, label in key_items[:2]:
+            attempts.append(Attempt(None, km, label))
+        # Then password-only and the strongest keyfile pairings, interleaved per password.
+        for pw in pwds:
+            attempts.append(Attempt(pw, None, None))
+            for km, label in key_items[:2]:
+                attempts.append(Attempt(pw, km, label))
+        # Remaining keyfiles in combination with the best password candidates.
+        for pw in pwds[:10]:
+            for km, label in key_items[2:]:
+                attempts.append(Attempt(pw, km, label))
+        return self._merge_attempts(attempts, self.max_db_candidates)
+
+    def _scan_artifacts(self, inv, evidence, progress=None):
+        groups = {}
+        opened = []
+        started = time.monotonic()
+        for a in inv.artifacts:
+            if progress:
+                progress(a.path)
+            meta = dict(a.info)
+            base_ver = ".".join(str(x) for x in meta["version"]) if meta.get("version") else "unknown"
+            label = f"KeePass KDBX {base_ver}" if a.format == "kdbx" else "KeePass 1.x KDB"
+            group = []
+            groups[a.path] = group
+
+            def set_artifact(status, reason=None, **extra_meta):
+                meta.update(extra_meta)
+                meta["status"] = status
+                if reason:
+                    meta["reason"] = reason
+                desc = f"{label} ({status}"
+                desc += f": {reason})" if reason else ")"
+                group.insert(0, Finding(a.path, None, None, "credential_store", 1.0, "kdbx",
+                                        description=desc, record_type="artifact",
+                                        verified=True if status == "unlocked" else False,
+                                        metadata=meta))
+
+            if a.format != "kdbx":
+                set_artifact("unsupported", "legacy .kdb opening is not supported (detection only)")
+                continue
+
+            det_pwds = evidence.password_candidates(a)
+            kf_paths = evidence.keyfile_candidates(a)
+            kf_map = evidence.load_key_material(kf_paths)
+            key_items = [(kf_map[p], p) for p in kf_paths if p in kf_map]
+            counts = f"{len(det_pwds)} password candidates, {len(key_items)} keyfiles"
+
+            if not self.db_unlock:
+                set_artifact("locked", f"auto-unlock disabled ({counts})")
+                continue
+            if a.info.get("kdf_safe") is not True:
+                set_artifact("skipped", a.info.get("kdf_issue", "unsafe or unsupported KDF parameters"))
+                continue
+            if a.size > self.db_limits.max_db_bytes:
+                set_artifact("skipped", f"database exceeds {self.db_limits.max_db_bytes} byte limit")
+                continue
+            elapsed = time.monotonic() - started
+            if elapsed >= self.db_total_timeout:
+                set_artifact("skipped", f"total database unlock time budget ({self.db_total_timeout:.0f}s) exhausted")
+                continue
+
+            pwds = list(det_pwds)
+            llm_error = None
+            context, raw_bodies = evidence.llm_context(a)
+            if self.analyzer is not None and (context.strip() or pwds):
+                header = (f"Database path: {a.path}\nDatabase file name: {os.path.basename(a.path)}\n"
+                          f"Format: {label}; KDF: {a.info.get('kdf')}\n")
+                try:
+                    llm_pwds = [p for p in self.analyzer.analyze_db_context(header + context) if p in raw_bodies]
+                    ordered = []
+                    for p in llm_pwds + det_pwds:
+                        if p not in ordered:
+                            ordered.append(p)
+                    pwds = ordered
+                except Exception as e:
+                    llm_error = type(e).__name__
+
+            attempts = self._build_attempts(pwds, key_items, self.db_password, self._manual_key_material)
+            remaining = max(0.1, self.db_total_timeout - (time.monotonic() - started))
+            res = open_kdbx(
+                a.path, attempts, timeout=min(self.db_unlock_timeout, remaining),
+                max_entries=self.db_max_entries, max_file_bytes=self.db_limits.max_db_bytes,
+                memory_limit_mb=max(1024, self.db_limits.max_kdf_memory_mb + 256),
+            )
+            if llm_error:
+                meta["llm_context_error"] = llm_error
+            meta["attempts"] = res.attempts_used
+
+            if res.status != "unlocked" or res.attempt_index is None:
+                set_artifact(res.status, res.reason or "no candidate unlocked the database",
+                             candidate_counts={"passwords": len(pwds), "keyfiles": len(key_items)})
+                continue
+
+            used_attempt = attempts[res.attempt_index]
+            method = "password+keyfile" if used_attempt.password is not None and used_attempt.key_material is not None \
+                else "keyfile" if used_attempt.key_material is not None else "password"
+            set_artifact("unlocked", attempts_used=res.attempts_used,
+                         candidate_counts={"passwords": len(pwds), "keyfiles": len(key_items)},
+                         keyfiles=[p for _, p in key_items], truncated_entries=res.truncated)
+            group[0].metadata["unlock_method"] = method
+
+            if used_attempt.password:
+                group.append(Finding(
+                    a.path, None, used_attempt.password, "password", 1.0, "kdbx",
+                    destination=a.path, description="KeePass master password (verified by database unlock)",
+                    container=a.path, verified=True,
+                    metadata={"role": "master_password", "keyfile": used_attempt.keyfile},
+                ))
+            opened.append((a, group, res.entries, used_attempt))
+
+        # Run Notes/custom-field analysis after all DB-context prompts so each LLM
+        # task profile (and llama.cpp grammar/prefix) is used in contiguous batches.
+        for a, group, entries, used_attempt in opened:
+            seen = {(f.secret, f.username, f.destination, f.entry_path, f.record_type,
+                     (f.metadata or {}).get("role")) for f in group}
+
+            def remember(f):
+                key = (f.secret, f.username, f.destination, f.entry_path, f.record_type,
+                       (f.metadata or {}).get("role"))
+                if key in seen:
+                    return False
+                seen.add(key)
+                group.append(f)
+                return True
+
+            for entry in entries:
+                title = entry.get("title") or "(untitled)"
+                username = entry.get("username") or None
+                password = entry.get("password") or None
+                url = entry.get("url") or None
+                ep = entry.get("entry_path")
+                flags = []
+                if entry.get("recycle_bin"):
+                    flags.append("recycle bin")
+                if entry.get("expired"):
+                    flags.append("expired")
+                flag_note = f" ({', '.join(flags)})" if flags else ""
+                emeta = {"title": title, "recycle_bin": bool(entry.get("recycle_bin")),
+                         "expired": bool(entry.get("expired"))}
+                if password:
+                    remember(Finding(a.path, None, password, "password", 1.0, "kdbx",
+                                     username=username, destination=url,
+                                     description=f"{title}{flag_note} (KeePass entry)",
+                                     container=a.path, entry_path=ep, verified=True,
+                                     metadata=dict(emeta, origin_field="password")))
+                elif username:
+                    remember(Finding(a.path, None, None, "login", 0.0, "kdbx",
+                                     username=username, destination=url,
+                                     description=f"{title}{flag_note} (login without password)",
+                                     container=a.path, entry_path=ep, verified=True,
+                                     metadata=dict(emeta, origin_field="login")))
+
+                extra_texts = []
+                if entry.get("notes") and entry["notes"].strip():
+                    extra_texts.append(("notes", entry["notes"]))
+                for k, v in (entry.get("custom") or {}).items():
+                    if v and v.strip():
+                        extra_texts.append((f"custom:{k}", f"{k}: {v}"))
+                for field_source, txt in extra_texts:
+                    try:
+                        sub = self.scan_text(txt, a.path)
+                    except Exception:
+                        continue
+                    for sf in sub:
+                        sf.line = None
+                        sf.container = a.path
+                        sf.entry_path = ep
+                        m = dict(sf.metadata or {})
+                        m.update(emeta, origin_field=field_source)
+                        if flags:
+                            m["flags"] = flags
+                        sf.metadata = m
+                        remember(sf)
+
+            group[0].metadata["entry_findings"] = sum(1 for f in group if f.record_type == "credential")
+        return groups
 
     def scan_paths(self, paths, progress=None):
         findings = []

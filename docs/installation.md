@@ -6,20 +6,24 @@
 `cloot` command on your PATH:
 
 ```bash
-# macOS (Apple Silicon) — LLM backend: MLX
-pipx install 'cloot[mlx] @ git+https://github.com/oladush/cloot.git'
-# Linux/CPU (and Intel Macs) — LLM backend: llama.cpp
-pipx install 'cloot[llamacpp] @ git+https://github.com/oladush/cloot.git'
-# CNN only (no LLM, `scan --no-llm`):
+# macOS (Apple Silicon) — LLM backend: MLX (+ KeePass unlocking)
+pipx install 'cloot[mlx,keepass] @ git+https://github.com/oladush/cloot.git'
+# Linux/CPU (and Intel Macs) — LLM backend: llama.cpp (+ KeePass unlocking)
+pipx install 'cloot[llamacpp,keepass] @ git+https://github.com/oladush/cloot.git'
+# CNN only (no LLM; KeePass detection still works, opening needs [keepass]):
 pipx install git+https://github.com/oladush/cloot.git
 ```
 
 The `[llm]` extra pulls the right backend for your platform automatically.
+The `[keepass]` extra (`pykeepass`, `defusedxml`) is needed to **open** KDBX databases;
+signature/header detection and context evidence collection work without it.
 
 ## From a checkout
 
 ```bash
-pip install .[mlx]        # or .[llamacpp]; development: pip install -r requirements.txt  (== -e .[llm])
+pip install '.[mlx,keepass]'   # or '.[llamacpp,keepass]'
+# development (includes LLM backend + KeePass):
+pip install -r requirements.txt
 ```
 
 ## Models

@@ -27,12 +27,15 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
         gt = json.load(f)["files"]
 
     per_file, tot = [], dict(tp=0, fn=0, extra=0, user_ok=0, dest_ok=0, matched=0)
+    by_file = {}
+    for f in scanner.scan_paths([corpus_dir]):
+        by_file.setdefault(os.path.normpath(f.file), []).append(f)
     for entry in gt:
-        fname = os.path.join(corpus_dir, entry["file"])
-        found = scanner.scan_text(open(fname, encoding="utf-8").read(), fname)
+        fname = os.path.normpath(os.path.join(corpus_dir, entry["file"]))
+        found = by_file.get(fname, [])
         remaining = list(found)
         rows = []
-        for exp in entry["expected"]:
+        for exp in entry.get("expected", []):
             if exp["password"] is None:  # login without a password: match on username
                 cands = [f for f in remaining if _match_field(exp["username"], f.username)
                          and _match_field(exp["destination"], f.destination)]

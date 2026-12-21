@@ -38,6 +38,8 @@ llm = [
     "mlx-lm; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "llama-cpp-python; sys_platform != 'darwin' or platform_machine != 'arm64'",
 ]
+# KeePass KDBX unlocking (detection works without this extra)
+keepass = ["pykeepass>=4.1", "defusedxml>=0.7"]
 # fine-tuning the CNN and re-exporting to ONNX (train/)
 train = ["torch", "onnx"]
 
@@ -56,4 +58,4 @@ path = "cloot/__init__.py"
 packages = ["cloot"]
 
 [tool.hatch.build.targets.sdist]
-include = ["cloot", "train", "benchmarks", "testdata", "docs", "README.md", "cloot.toml.example"]
+include = ["cloot", "train", "benchmarks", "testdata", "tests", "docs", "README.md", "cloot.toml.example"]
