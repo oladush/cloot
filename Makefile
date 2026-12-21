@@ -64,3 +64,9 @@ build: ## build sdist + wheel into dist/
 clean: ## remove build artifacts and caches
 	rm -rf dist/ build/ *.egg-info .pytest_cache
 	find cloot train benchmarks -type d -name __pycache__ -prune -exec rm -rf {} +
+
+.PHONY: check-clean
+check-clean: ## compare clean-file alerts with the recorded MLX baseline
+	mkdir -p benchmarks/results
+	python3 -m benchmarks.clean_files --extended > benchmarks/results/clean-current.jsonl
+	python3 -m benchmarks.check_clean benchmarks/results/clean-current.jsonl

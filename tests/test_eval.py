@@ -13,7 +13,7 @@ from cloot.pipeline import Finding, mask
 
 
 class EvaluationTests(unittest.TestCase):
-    def report(self, secrets, json_out=True, show=False):
+    def report(self, secrets, json_out=True, show=False, summary_only=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             expected = [dict(password=value, username=None, destination=None)
@@ -27,8 +27,21 @@ class EvaluationTests(unittest.TestCase):
                 for value in secrets]
             out = io.StringIO()
             with redirect_stdout(out), patch("cloot.ui.console", Console(file=out, width=160)):
-                self.assertEqual(evaluate(scanner, folder, json_out, show), 1)
+                self.assertEqual(evaluate(scanner, folder, json_out, show, summary_only), 1)
             return out.getvalue()
+
+    def test_summary_excludes_details_even_when_showing_values(self):
+        report = json.loads(self.report(["Match123", "Extra789"], False, True, True))
+        self.assertEqual(report, {"summary": dict(
+            expected=2, found=1, matched=1, complete=0, partial=1,
+            missed=1, extra=1, username_correct=1, destination_correct=0)})
+
+    def test_mask_nested_metadata_without_mutating_finding(self):
+        hit = Finding("file", 1, "Example123", "password", 1., "cnn",
+                      metadata={"notes": [{"text": "embedded Example123"}], "count": 1})
+        self.assertNotIn("Example123", json.dumps(hit.to_dict()))
+        self.assertEqual(hit.to_dict()["metadata"]["count"], 1)
+        self.assertIn("Example123", hit.metadata["notes"][0]["text"])
 
     def test_no_matches(self):
         summary = json.loads(self.report([]))["summary"]

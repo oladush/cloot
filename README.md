@@ -29,8 +29,11 @@ Hybrid pipeline:
    is KV-cached across calls; a locally trained LoRA adapter
    (`train/finetune_llm.py`) is picked up automatically and lifts the 1.7B model
    past the stock 8B (49/52 vs 47/52 on the test corpus).
-3. **Deterministic parsing** — connection strings, `ssh user@host`, `.pgpass` lines,
-   OpenVPN `remote` hosts are parsed by code, not by a model.
+3. **Deterministic parsing** — connection strings (URLs, `jdbc:`, ADO.NET `Host=...;Password=...`),
+   CLI credentials (`mysql -u/-p`, `docker login`, `curl -u`, `sshpass`, `redis-cli -a`,
+   `mount -o username=...,password=...`, Windows `net user` / `net use`), inline PEM private
+   keys, Slack incoming webhooks, `ssh user@host`, `.pgpass` lines and OpenVPN `remote`
+   hosts are parsed by code, not by a model. Works with and without the LLM.
 4. **KeePass stores** — `.kdbx` (and legacy `.kdb` detection) is found by file signature,
    linked across files to nearby master-password notes and keyfiles, and opened with a
    verified password/keyfile. Inner fields come from the parser; `Notes` and custom

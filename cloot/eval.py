@@ -21,7 +21,7 @@ def _match_field(expected, got):
     return e == g or bool(e and g and (e in g or g in e))
 
 
-def evaluate(scanner, corpus_dir, json_out=False, show=False):
+def evaluate(scanner, corpus_dir, json_out=False, show=False, summary_only=False):
     gt_path = os.path.join(corpus_dir, "ground_truth.json")
     with open(gt_path, encoding="utf-8") as f:
         gt = json.load(f)["files"]
@@ -63,7 +63,16 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
         per_file.append((entry["file"], rows, extras))
 
     m = tot["matched"]
-    from .pipeline import mask
+    complete = sum(row[0] == "OK" for _, rows, _ in per_file for row in rows)
+    summary = dict(found=m, matched=m, missed=tot["fn"], extra=tot["extra"],
+                   username_correct=tot["user_ok"], destination_correct=tot["dest_ok"],
+                   expected=m + tot["fn"], complete=complete, partial=m - complete)
+    status = 0 if tot["fn"] == 0 and tot["extra"] == 0 else 1
+    if summary_only:
+        print(json.dumps({"summary": summary}))
+        return status
+
+    from .pipeline import mask, mask_fields
 
     def display(value):
         return value if show or value is None else mask(value)
@@ -73,38 +82,23 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
             return value.replace(pwd, mask(pwd))
         return value
 
-    def found_dict(hit):
-        result = hit.to_dict(mask_secret=not show)
-        for key in ("username", "destination", "description", "entry_path"):
-            result[key] = field(result[key], hit.secret)
-        return result
-
     if json_out:
         files = []
         for fname, rows, extras in per_file:
             entries = []
             for r in rows:
-                exp = dict(r[1])
-                if not show and exp.get("password"):
-                    exp["password"], pwd = mask(exp["password"]), exp["password"]
-                    for key in ("evidence", "username", "destination"):
-                        if key in exp:
-                            exp[key] = field(exp[key], pwd)
+                exp = r[1] if show else mask_fields(r[1], r[1].get("password"))
                 if r[0] == "MISS":
                     entries.append({"result": "MISS", "expected": exp})
                 else:
                     _, _, hit, u_ok, d_ok = r
                     entries.append({"result": r[0], "expected": exp,
-                                    "found": found_dict(hit),
+                                    "found": hit.to_dict(mask_secret=not show),
                                     "username_ok": u_ok, "destination_ok": d_ok})
-            entries.extend({"result": "EXTRA", "found": found_dict(f)}
+            entries.extend({"result": "EXTRA", "found": f.to_dict(mask_secret=not show)}
                            for f in extras)
             files.append({"file": fname, "results": entries})
-        print(json.dumps({"files": files,
-                          "summary": {"found": tot["tp"], "missed": tot["fn"], "extra": tot["extra"],
-                                      "username_correct": tot["user_ok"],
-                                      "destination_correct": tot["dest_ok"], "matched": m}},
-                         ensure_ascii=False, indent=2))
+        print(json.dumps({"files": files, "summary": summary}, ensure_ascii=False, indent=2))
     else:
         from rich import box
         from rich.table import Table
@@ -137,9 +131,10 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
         ui.console.print(t)
 
         ui.console.print(
-            f"\npasswords: [bold green]{tot['tp']} found[/] / "
+            f"\nrecords: [bold green]{tot['tp']} found[/] / "
             f"[{'bold green' if tot['fn'] == 0 else 'bold red'}]{tot['fn']} missed[/] / "
             f"[{'bold green' if tot['extra'] == 0 else 'yellow'}]{tot['extra']} extra[/]"
+            f" · complete [bold]{complete}/{summary['expected']}[/]"
             f" · username [bold]{tot['user_ok']}/{m}[/]"
             f" · destination [bold]{tot['dest_ok']}/{m}[/]")
-    return 0 if tot["fn"] == 0 and tot["extra"] == 0 else 1
+    return status

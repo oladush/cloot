@@ -1,5 +1,10 @@
 # downloaded datasets and scratch (see README "External benchmarks and corpora")
 CredData/
+CredDetX/
+wrongsecrets/
 data/
 tmp/
 results/
+
+# Local stand reports and binaries
+/Stand/

@@ -11,7 +11,7 @@ from .llm import fix_destination, fix_username
 
 # scheme://user:password@host — parsed in code because LLMs reliably mangle the split
 # (passwords themselves may contain '@', so the delimiter is the LAST '@' before the host)
-_URL_CRED = re.compile(r"(?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]{0,30}://"
+_URL_CRED = re.compile(r"(?<![a-zA-Z0-9+.-])(?:jdbc:)?[a-zA-Z][a-zA-Z0-9+.-]{0,30}://"
                        r"(?P<u>[^\s:/@\"'`<>]*):(?P<v>[^\s\"'`<>/]+)@(?P<h>[^\s\"'`<>]+)")
 
 # ssh/scp/sftp logins without a password in the text (key-based auth): user@host in a command line
@@ -30,22 +30,96 @@ _KEYWORD = re.compile(r"(?i)(парол|passw|passwd|\bpwd\b|passphrase|пасс
 _HOST_TOKEN = re.compile(r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)"
                          r"(?::\d{1,5})?\b", re.I)
 
+# ADO.NET / key-value connection strings: Host=...;Username=...;Password=...;
+_KV_VAL = r"(?:\"(?P<dq>[^\";]+)\"|'(?P<sq>[^';]+)'|(?P<v>[^;\s\"']+))"
+_KV_CONN_HOST = re.compile(r"(?i)\b(?:host|server|data\s+source|address)\s*=\s*" + _KV_VAL)
+_KV_CONN_USER = re.compile(r"(?i)\b(?:username|user\s*id|userid|uid)\s*=\s*" + _KV_VAL)
+_KV_CONN_PASS = re.compile(r"(?i)\b(?:password|pwd)\s*=\s*" + _KV_VAL)
+
+# CLI tools with inline credentials: mysql/mysqldump -h H -u U -pP, docker login H -u U -p P,
+# mount //H/share -o username=U,password=P, curl -u U:P https://H/...
+_MYSQL_CMD = re.compile(r"(?i)\b(?:mysql|mysqldump|mariadb)\b(?P<args>[^\n|&]*)")
+_MYSQL_HOST = re.compile(r"(?:\s-h\s*|\s--host[=\s])(?P<h>[^\s\"']+)")
+_MYSQL_USER = re.compile(r"(?:\s-u\s*|\s--user[=\s])(?P<u>[^\s\"']+)")
+_MYSQL_PASS = re.compile(r"(?:\s-p\s*|\s--password[=\s])(?P<p>[^\s\"']+)")
+_DOCKER_LOGIN = re.compile(r"(?i)\bdocker\s+login\b(?P<args>[^\n|&]*)")
+_DOCKER_USER = re.compile(r"(?:\s-u\s+|\s--username[=\s])(?P<u>[^\s\"']+)")
+_DOCKER_PASS = re.compile(r"(?:\s-p\s+|\s--password[=\s])(?P<p>[^\s\"']+)")
+_MOUNT_CMD = re.compile(r"(?i)\bmount\b(?P<args>[^\n|&]*)")
+_MOUNT_OPTS = re.compile(r"\s-o\s+(?:\"(?P<dq>[^\"]+)\"|'(?P<sq>[^']+)'|(?P<v>[^\s\"']+))")
+_MOUNT_USER = re.compile(r"(?i)(?:^|,)username=(?P<u>[^,]+)")
+_MOUNT_PASS = re.compile(r"(?i)(?:^|,)password=(?P<p>[^,]+)")
+_UNC_HOST = re.compile(r"//(?P<h>[^/\s\"']+)/")
+_CURL_CMD = re.compile(r"(?i)\bcurl\b(?P<args>[^\n|&]*)")
+_CURL_USER = re.compile(r"(?:\s-u\s+|\s--user[=\s])(?P<u>[^:\s\"']+):(?P<p>[^\s\"']+)")
+_CURL_URL = re.compile(r"https?://[^\s\"'<>]+")
+_SSHPASS_CMD = re.compile(r"(?i)\bsshpass\b(?P<args>[^\n|&]*)")
+_SSHPASS_PASS = re.compile(r"\s-p\s*(?P<p>[^\s\"']+)")
+_SSHPASS_USERHOST = re.compile(r"(?<![\w.-])(?P<u>[a-z_][a-z0-9_.-]{0,31})@(?P<h>[a-z0-9][a-z0-9.-]+)", re.I)
+_REDIS_CMD = re.compile(r"(?i)\bredis-cli\b(?P<args>[^\n|&]*)")
+_REDIS_HOST = re.compile(r"(?:\s-h\s+|\s--host[=\s])(?P<h>[^\s\"']+)")
+_REDIS_PASS = re.compile(r"(?:\s-a\s+|\s--pass[=\s])(?P<p>[^\s\"']+)")
+# PEM private keys: 1.7B LLMs mangle multiline base64 blocks, so extract them verbatim
+_PEM_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    r"(?:[A-Za-z0-9+/=\s:,-]|\\n){16,8000}?"
+    r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+# Windows CMD: net user [/domain] NAME PASSWORD /add; net use \\HOST\share [PASSWORD] [/user:USER]
+_NET_USER_CMD = re.compile(r"(?i)\bnet\s+user\b(?P<args>[^\n|&]*)")
+_NET_USE_CMD = re.compile(r"(?i)\bnet\s+use\b(?P<args>[^\n|&]*)")
+_NET_USE_HOST = re.compile(r"\\\\(?P<h>[^\\\s\"']+)\\")
+_NET_USE_USER = re.compile(r"(?i)/user:(?P<u>[^\s\"']+)")
+_SLACK_WEBHOOK = re.compile(r"https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{16,}")
+
 _TOKEN_CONT = re.compile(r"[^\s\"'`,;<>(){}\[\]]")
 _HOSTLIKE = re.compile(r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", re.I)
 _OVPN_REMOTE = re.compile(r"(?m)^\s*remote\s+(?P<h>\S+)")
+_WIFI_SSID = re.compile(r"(?i)\b(?:ssid|сеть|network)\s+(?:называется\s+|[:=]\s*)(?P<ssid>[A-Za-z0-9_.-]{2,40})"
+                        r"|\bwi-?fi\b[^.\n/]{0,30}?называется\s+(?P<ssid_ru>[A-Za-z0-9_.-]{2,40})")
 _PLACEHOLDER = re.compile(r"(?i)(password|passwd|pass|pwd|user(name)?|login|secret|token|changeme|x+|"
                           r"<[^>]*>|\$\{[^}]*\})")
+# DNS suffixes that make a dotted username look like a host; a "first.last" login (n.sokolova)
+# has a surname after the dot, not a TLD
+_HOST_TLDS = {
+    "com", "net", "org", "ru", "su", "io", "co", "me", "info", "biz", "dev", "app", "cloud",
+    "tech", "online", "site", "xyz", "pro", "name", "tv", "cc", "ws", "edu", "gov", "mil",
+    "de", "fr", "uk", "cn", "jp", "in", "br", "au", "ca", "us", "eu", "local", "internal",
+    "lan", "corp", "example", "test", "invalid", "localhost", "home", "arpa", "svc",
+}
 
 
-def _clean_username(username, secret):
+def _clean_username(username, secret, fragment=""):
     """The model sometimes puts the host or the password itself into "username"; drop those."""
     if not username:
         return None
     if "@" not in username and _HOSTLIKE.fullmatch(username):
-        return None
+        suffix = username.rsplit(".", 1)[-1].lower()
+        if suffix in _HOST_TLDS or f"://{username}" in fragment or f"{username}:" in fragment:
+            return None
     if secret and username.rstrip("!.?") == secret.rstrip("!.?"):
         return None
     return username
+
+
+def _group_value(m):
+    if m is None:
+        return None
+    for g in ("dq", "sq", "v"):
+        if m.groupdict().get(g) is not None:
+            return m.group(g)
+    return None
+
+
+_PLACEHOLDER_SUFFIX = re.compile(
+    r"(?i)(?:[a-z0-9]+[_-])*(?:password|passwd|pass|pwd|secret|token|user(?:name)?|changeme|your[_-]?\w+)")
+
+
+def _is_placeholder(secret):
+    if not secret:
+        return True
+    if _PLACEHOLDER.fullmatch(secret):
+        return True
+    return bool(_PLACEHOLDER_SUFFIX.fullmatch(secret.strip("${}<>")))
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".cache",
              "models", "bonsai-8b", "onnx"}
@@ -67,7 +141,7 @@ class Finding:
     secret: str | None
     kind: str
     score: float
-    source: str                      # "cnn+llm" | "llm" | "cnn" | "kdbx" | "url" | "ssh" | "pgpass"
+    source: str                      # "cnn+llm" | "llm" | "cnn" | "kdbx" | "url" | "cli" | "connstr" | "pem" | "ssh" | "pgpass"
     username: str | None = None
     destination: str | None = None
     description: str | None = None
@@ -79,8 +153,8 @@ class Finding:
 
     def to_dict(self, mask_secret=True):
         d = asdict(self)
-        if mask_secret and self.secret is not None:
-            d["secret"] = mask(self.secret)
+        if mask_secret and self.secret:
+            return mask_fields(d, self.secret)
         return d
 
 
@@ -88,6 +162,19 @@ def mask(v):
     if v is None:
         return "-"
     return v[:3] + "*" * max(0, min(len(v) - 5, 12)) + v[-2:] if len(v) > 6 else "*" * len(v)
+
+
+def mask_fields(value, secret):
+    """Mask repeated copies of a record's secret in JSON-compatible values."""
+    if not secret:
+        return value
+    if isinstance(value, str):
+        return value.replace(secret, mask(secret))
+    if isinstance(value, dict):
+        return {key: mask_fields(item, secret) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_fields(item, secret) for item in value]
+    return value
 
 
 def iter_files(paths):
@@ -444,12 +531,9 @@ class Scanner:
         # with an LLM attached, scan deep below the gate: weak hits near a password keyword
         # still open a window (the CNN's ~64-byte context misses distant keywords)
         hits = self.det.scan(text, threshold=1e-5 if self.analyzer else None)
-        if self.analyzer is None:
-            return [Finding(path, _line_of(line_starts, h["start"]), h["value"], h["type"],
-                            round(h["score"], 3), "cnn") for h in hits]
-        strong = [h for h in hits if h["score"] >= self.llm_min_cnn]
+        strong = [h for h in hits if h["score"] >= self.llm_min_cnn] if self.analyzer else []
         weak = [h for h in hits if h["score"] < self.llm_min_cnn
-                and _KEYWORD.search(text[max(0, h["start"] - 250):h["end"] + 100])]
+                and _KEYWORD.search(text[max(0, h["start"] - 250):h["end"] + 100])] if self.analyzer else []
 
         out = []
 
@@ -490,18 +574,141 @@ class Scanner:
         for m in _URL_CRED.finditer(text):
             url_spans.append((m.start(), m.end()))
             secret = m.group("v").rstrip(".,;)")
-            if _PLACEHOLDER.fullmatch(secret):
+            if _is_placeholder(secret):
                 continue  # documentation patterns like scheme://user:password@host
+            dest = m.group(0)
+            if dest.startswith("jdbc:"):
+                dest = dest.split("://", 1)[0] + "://" + text[m.start("h"):m.end()]
             add(Finding(path, _line_of(line_starts, m.start("v")), secret, "password",
                         round(self.det.classify([secret])[0]["score"], 3), "url",
-                        m.group("u") or None, m.group(0),
+                        m.group("u") or None, dest,
                         "credential in connection string"))
 
         def covered(pos, end):
             return any(pos < e and end > s for s, e in url_spans)
 
+        def add_parsed(source, desc, pos, secret, username=None, dest=None, kind="password"):
+            if not secret or _is_placeholder(secret) or covered(pos, pos + len(secret)):
+                return
+            url_spans.append((pos, pos + len(secret)))
+            add(Finding(path, _line_of(line_starts, pos), secret, kind,
+                        round(self.det.classify([secret])[0]["score"], 3), source,
+                        username, dest, desc))
+
+        for m in _PEM_KEY.finditer(text):
+            add_parsed("pem", "inline private key block", m.start(), m.group(0), kind="private_key")
+
+        for lm in re.finditer(r"[^\n]+", text):
+            ls, line = lm.start(), lm.group()
+            wm = _SLACK_WEBHOOK.search(line)
+            if wm:
+                add_parsed("url", "Slack incoming webhook", ls + wm.start(), wm.group(0),
+                           dest="hooks.slack.com", kind="token")
+
+            nm = _NET_USER_CMD.search(line)
+            if nm:
+                tokens = nm.group("args").split()
+                pos_args = [(i, t.strip("\"'")) for i, t in enumerate(tokens) if not t.startswith("/")]
+                if len(pos_args) >= 2:
+                    ui, user = pos_args[0]
+                    pi, pw = pos_args[1]
+                    if not _is_placeholder(pw):
+                        raw_tok = tokens[pi]
+                        off = ls + nm.start("args") + nm.group("args").find(raw_tok) + (len(raw_tok) - len(raw_tok.lstrip("\"'")))
+                        add_parsed("cli", "credential in net user command", off, pw, user)
+
+            nm = _NET_USE_CMD.search(line)
+            if nm:
+                args = nm.group("args")
+                um = _NET_USE_USER.search(args)
+                hm = _NET_USE_HOST.search(args)
+                tokens = [t for t in args.split() if not t.startswith("/") and ":" not in t[:2]]
+                # drop the UNC share path and the bare drive letter (e.g. Z:)
+                pos_pw = [t for t in tokens if not t.startswith("\\\\")]
+                if um and pos_pw:
+                    pw = pos_pw[-1].strip("\"'")
+                    idx = args.rfind(pos_pw[-1])
+                    add_parsed("cli", "credential in net use command", ls + nm.start("args") + idx + (len(pos_pw[-1]) - len(pos_pw[-1].lstrip("\"'"))),
+                               pw, um.group("u"), hm.group("h") if hm else None)
+            pm = _KV_CONN_PASS.search(line)
+            hm = _KV_CONN_HOST.search(line)
+            if pm and hm and ";" in line:
+                um = _KV_CONN_USER.search(line)
+                pw, user, host = _group_value(pm), _group_value(um), _group_value(hm)
+                if not user or user == pw:
+                    user = None
+                add_parsed("connstr", "credential in key-value connection string",
+                           ls + pm.start(), pw, user, host)
+
+            mm = _MYSQL_CMD.search(line)
+            if mm:
+                args = mm.group("args")
+                pm = _MYSQL_PASS.search(args)
+                if pm:
+                    hm, um = _MYSQL_HOST.search(args), _MYSQL_USER.search(args)
+                    add_parsed("cli", "credential in database CLI command",
+                               ls + mm.start("args") + pm.start("p"), pm.group("p"),
+                               um.group("u") if um else None, hm.group("h") if hm else None)
+
+            dm = _DOCKER_LOGIN.search(line)
+            if dm and "--password-stdin" not in dm.group("args"):
+                args = dm.group("args")
+                pm = _DOCKER_PASS.search(args)
+                um = _DOCKER_USER.search(args)
+                if pm:
+                    rest = _DOCKER_PASS.sub("", _DOCKER_USER.sub("", args))
+                    hosts = [t for t in rest.split() if not t.startswith("-")]
+                    add_parsed("cli", "docker registry login",
+                               ls + dm.start("args") + pm.start("p"), pm.group("p"),
+                               um.group("u") if um else None, hosts[0] if hosts else None)
+
+            mm = _MOUNT_CMD.search(line)
+            if mm:
+                args = mm.group("args")
+                om = _MOUNT_OPTS.search(args)
+                if om:
+                    opts = _group_value(om)
+                    pm, um, hm = _MOUNT_PASS.search(opts), _MOUNT_USER.search(opts), _UNC_HOST.search(args)
+                    if pm:
+                        g = next(g for g in ("dq", "sq", "v") if om.group(g) is not None)
+                        pos = ls + mm.start("args") + om.start(g) + pm.start("p")
+                        add_parsed("cli", "mount share credentials", pos,
+                                   pm.group("p"), um.group("u") if um else None,
+                                   hm.group("h") if hm else None)
+
+            cm = _CURL_CMD.search(line)
+            if cm:
+                args = cm.group("args")
+                um = _CURL_USER.search(args)
+                if um:
+                    url = _CURL_URL.search(args)
+                    add_parsed("cli", "HTTP basic auth in curl command",
+                               ls + cm.start("args") + um.start("p"), um.group("p"),
+                               um.group("u"), url.group(0) if url else None)
+
+            sm = _SSHPASS_CMD.search(line)
+            if sm:
+                args = sm.group("args")
+                pm = _SSHPASS_PASS.search(args)
+                if pm:
+                    uh = _SSHPASS_USERHOST.search(args)
+                    add_parsed("cli", "ssh password via sshpass",
+                               ls + sm.start("args") + pm.start("p"), pm.group("p"),
+                               uh.group("u") if uh else None, uh.group("h") if uh else None)
+
+            rm = _REDIS_CMD.search(line)
+            if rm:
+                args = rm.group("args")
+                pm = _REDIS_PASS.search(args)
+                if pm:
+                    hm = _REDIS_HOST.search(args)
+                    add_parsed("cli", "credential in redis-cli command",
+                               ls + rm.start("args") + pm.start("p"), pm.group("p"),
+                               None, hm.group("h") if hm else None)
+
         for m in _SSH_CRED.finditer(text):
-            if not covered(m.start("u"), m.end("h")):
+            if not covered(m.start("u"), m.end("h")) and not any(
+                    f.username == m.group("u") and f.destination == m.group("h") and f.secret for f in out):
                 add(Finding(path, _line_of(line_starts, m.start("u")), None, "login",
                             0.0, "ssh", m.group("u"), m.group("h"),
                             "login without password (key-based auth?)"))
@@ -510,12 +717,20 @@ class Scanner:
         for m in _PGPASS.finditer(text):
             url_spans.append((m.start(), m.end()))
             secret = m.group("v")
-            if _PLACEHOLDER.fullmatch(secret):
+            if _is_placeholder(secret):
                 continue
             add(Finding(path, _line_of(line_starts, m.start("v")), secret, "password",
                         round(self.det.classify([secret])[0]["score"], 3), "pgpass",
                         m.group("u"), m.group("h"),
                         f"pgpass entry, database {m.group('db')}"))
+
+        if self.analyzer is None:
+            for h in hits:
+                if covered(h["start"], h["end"]) or _is_placeholder(h["value"]):
+                    continue
+                add(Finding(path, _line_of(line_starts, h["start"]), h["value"], h["type"],
+                            round(h["score"], 3), "cnn"))
+            return out
 
         windows = ([(off, off + len(frag)) for off, frag in chunk_text(text)] if self.llm_sweep
                    else _gate_windows(text, strong + weak, covered))
@@ -539,9 +754,11 @@ class Scanner:
                     pos = text.find(anchor)
                 if pos < 0:
                     continue  # hallucinated value, not in the file
+                if secret and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^:/@\s\"']+@", secret):
+                    continue  # scheme://user@host (e.g. a Sentry DSN public key) carries no password
                 if secret and covered(pos, pos + len(secret)):
                     continue  # already reported by the URL parser
-                username = _clean_username(fix_username(e["username"], frag), secret)
+                username = _clean_username(fix_username(e["username"], frag), secret, frag)
                 if username and username not in text:
                     username = None  # hallucinated login
                 dest = e["destination"]
@@ -569,13 +786,31 @@ class Scanner:
                     score, source = cnn_score(secret, pos)
                 else:
                     score, source = 0.0, "llm"
-                if dest is None and secret and username is None:
-                    # anonymous secret (wifi, shared) and exactly one address in the
-                    # fragment: it is what the secret unlocks. With a named account the
-                    # model's explicit null wins — "same password as above" has no address.
-                    hosts = {m.group(0) for m in _HOST_TOKEN.finditer(frag)}
-                    if len(hosts) == 1:
-                        dest = hosts.pop()
+                if secret and username is None:
+                    # anonymous secret (wifi, shared): an SSID named next to the secret wins when
+                    # the model's destination is from another line/paragraph; otherwise use the
+                    # only host on the secret's own line
+                    sm = _WIFI_SSID.search(frag)
+                    if sm:
+                        ls = text.rfind("\n", 0, pos) + 1
+                        le = text.find("\n", pos)
+                        le = le if le >= 0 else len(text)
+                        ssid_val = sm.group("ssid") or sm.group("ssid_ru")
+                        same_line = dest and dest in text[ls:le]
+                        ssid_pos = frag.find(ssid_val)
+                        ssid_line = ""
+                        if ssid_pos >= 0:
+                            a = text.rfind("\n", 0, wstart + ssid_pos) + 1
+                            b = text.find("\n", wstart + ssid_pos)
+                            ssid_line = text[a:b if b >= 0 else len(text)]
+                        if dest is None or (not same_line and dest not in ssid_line):
+                            dest = ssid_val
+                    elif dest is None:
+                        ls = text.rfind("\n", 0, pos) + 1
+                        le = text.find("\n", pos)
+                        hosts = {m.group(0) for m in _HOST_TOKEN.finditer(text[ls:le if le >= 0 else len(text)])}
+                        if len(hosts) == 1:
+                            dest = hosts.pop()
                 add(Finding(path, _line_of(line_starts, pos), secret, e["kind"],
                             round(score, 3), source, username, dest, e["description"]))
 

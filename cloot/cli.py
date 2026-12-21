@@ -149,6 +149,7 @@ def main(argv=None):
     ep.add_argument("corpus", help="directory containing ground_truth.json")
     ep.add_argument("--json", action="store_true", help="machine-readable report (single JSON document)")
     ep.add_argument("--mask", action="store_true", help="mask secret values in the report")
+    ep.add_argument("--summary-only", action="store_true", help="emit only aggregate JSON counts")
     _add_common(ep)
 
     a = ap.parse_args(argv)
@@ -203,14 +204,15 @@ def main(argv=None):
 
     if a.cmd == "eval":
         from . import __version__, ui
-        if not a.json:
+        if not (a.json or a.summary_only):
             ui.banner(__version__, ui.describe_models(a.model, a.prefilter, a.llm_model))
         from .eval import evaluate
         try:
             scanner = _build_scanner(a, use_llm=True)
         except (OSError, ValueError) as e:
             ap.error(str(e))
-        return evaluate(scanner, a.corpus, json_out=a.json, show=not a.mask)
+        return evaluate(scanner, a.corpus, json_out=a.json, show=not a.mask,
+                        summary_only=a.summary_only)
 
     return 2
 

@@ -26,7 +26,7 @@ _QUERY = re.compile(r"[?&][A-Za-z0-9_.\-\[\]]{1,40}=(?P<v>[^\s&#\"'`<>]{%d,%d})"
 # Token: run of non-space chars that are not structural delimiters.
 _TOKEN = re.compile(r"[^\s\"'`<>()\[\]{},;=|\\]{%d,%d}" % (MIN_LEN, MAX_LEN))
 # key=value / key: value / key -> value right-hand side (unquoted, up to delimiter)
-_ASSIGN = re.compile(r"(?:[=:]|:=|=>|->)\s*(?P<v>[^\s\"'`,;<>(){}\[\]]{%d,%d})" % (MIN_LEN, MAX_LEN))
+_ASSIGN = re.compile(r"(?:[=:]|:=|=>|->)\s*(?!//)(?P<v>[^\s\"'`,;<>(){}\[\]]{%d,%d})" % (MIN_LEN, MAX_LEN))
 _AUTH = re.compile(r"(?i)\b(?:bearer|basic|token|apikey)\s+(?P<v>[A-Za-z0-9._~+/=-]{8,%d})" % MAX_LEN)
 
 _PUNCT_STRIP = ".,:?)"
@@ -69,6 +69,13 @@ def extract(text: str, include_words: bool = True):
     for m in _URL_CRED.finditer(text):
         add(m.start("v"), m.end("v"))
     for m in _ASSIGN.finditer(text):
+        if m.group(0).startswith(":"):
+            # skip the user:password colon inside scheme://user:pass@host or //user:pass@host
+            prefix = text[max(0, m.start() - 48):m.start()]
+            cut = max(prefix.rfind(c) for c in " \t\n\"'`(<[")
+            token_prefix = prefix[cut + 1:]
+            if token_prefix.startswith("//") or "://" in token_prefix:
+                continue
         add(m.start("v"), m.end("v"))
     for m in _AUTH.finditer(text):
         add(m.start("v"), m.end("v"))
@@ -77,8 +84,8 @@ def extract(text: str, include_words: bool = True):
     if include_words:
         for m in _TOKEN.finditer(text):
             v = m.group()
-            if "://" in v:
-                continue  # URLs handled via _URL_CRED; plain URLs are not secrets
+            if "://" in v or v.startswith("//"):
+                continue  # URLs (including protocol-relative) handled via _URL_CRED, not secrets
             # split key:value inside a token, keep the value side too
             add(m.start(), m.end(), strict=True)
             if ":" in v:

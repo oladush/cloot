@@ -155,6 +155,8 @@ def probe_kdbx(path: str, limits: KdfLimits | None = None) -> KdbxProbe | None:
     limits = limits or KdfLimits()
     try:
         size = os.path.getsize(path)
+        if size < 12:
+            return None
         with open(path, "rb") as f:
             start = _read_exact(f, 12)
             if start[:4] != SIG1:

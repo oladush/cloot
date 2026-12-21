@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
+from rich.text import Text
 
 console = Console(highlight=False)
 
@@ -27,6 +28,7 @@ KIND_STYLE = {"password": "bold red", "api_key": "magenta", "token": "magenta",
               "private_key": "bold red", "login": "cyan", "generic": "white",
               "credential_store": "bold cyan"}
 SRC_STYLE = {"cnn+llm": "bold green", "llm": "dodger_blue1", "url": "magenta",
+             "cli": "magenta", "connstr": "magenta", "pem": "bold red",
              "ssh": "cyan", "cnn": "yellow", "kdbx": "bold cyan"}
 
 
@@ -81,7 +83,8 @@ def progress():
 
 def render_file(file, fs, show=False):
     """One panel with the findings of a single file (used for streaming output)."""
-    from .pipeline import mask
+    from .pipeline import mask_fields
+    from .report import masked_finding
     t = Table(box=box.SIMPLE_HEAD, header_style="bold dim", pad_edge=False, expand=True)
     t.add_column("line", justify="right", style="dim", no_wrap=True)
     t.add_column("kind", no_wrap=True)
@@ -92,7 +95,10 @@ def render_file(file, fs, show=False):
     t.add_column("dest", style="green", overflow="fold", ratio=3, min_width=10)
     t.add_column("note", style="dim italic", overflow="fold", ratio=3, min_width=10)
     for f in fs:
-        secret = f.secret if show else mask(f.secret)
+        if not show:
+            file = mask_fields(file, f.secret)
+            f = masked_finding(f)
+        secret = f.secret
         note = f.description or ""
         if f.entry_path:
             note = f.entry_path + (f" — {note}" if note else "")
@@ -100,11 +106,11 @@ def render_file(file, fs, show=False):
                   f"[{KIND_STYLE.get(f.kind, 'white')}]{f.kind}[/]",
                   f"{f.score:.2f}",
                   f"[{SRC_STYLE.get(f.source, 'white')}]{f.source}[/]",
-                  f.username or "—",
-                  f"[bold]{secret}[/]" if secret else "—",
-                  f.destination or "—",
-                  note)
-    console.print(Panel(t, title=f"[bold cyan]{file}", title_align="left",
+                  Text(f.username or "—"),
+                  Text(secret, style="bold") if secret else "—",
+                  Text(f.destination or "—"),
+                  Text(note))
+    console.print(Panel(t, title=Text(file, style="bold cyan"), title_align="left",
                         border_style="dim blue", padding=(0, 1)))
 
 
