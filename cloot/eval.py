@@ -18,7 +18,7 @@ def _match_field(expected, got):
     e, g = _norm(expected), _norm(got)
     if e is None or g is None:
         return e == g
-    return e == g or e in g or g in e
+    return e == g or bool(e and g and (e in g or g in e))
 
 
 def evaluate(scanner, corpus_dir, json_out=False, show=False):
@@ -62,9 +62,24 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
         tot["extra"] += len(extras)
         per_file.append((entry["file"], rows, extras))
 
-    m = tot["matched"] or 1
+    m = tot["matched"]
+    from .pipeline import mask
+
+    def display(value):
+        return value if show or value is None else mask(value)
+
+    def field(value, pwd):
+        if not show and pwd and isinstance(value, str):
+            return value.replace(pwd, mask(pwd))
+        return value
+
+    def found_dict(hit):
+        result = hit.to_dict(mask_secret=not show)
+        for key in ("username", "destination", "description", "entry_path"):
+            result[key] = field(result[key], hit.secret)
+        return result
+
     if json_out:
-        from .pipeline import mask
         files = []
         for fname, rows, extras in per_file:
             entries = []
@@ -72,16 +87,17 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
                 exp = dict(r[1])
                 if not show and exp.get("password"):
                     exp["password"], pwd = mask(exp["password"]), exp["password"]
-                    if isinstance(exp.get("evidence"), str):
-                        exp["evidence"] = exp["evidence"].replace(pwd, mask(pwd))
+                    for key in ("evidence", "username", "destination"):
+                        if key in exp:
+                            exp[key] = field(exp[key], pwd)
                 if r[0] == "MISS":
                     entries.append({"result": "MISS", "expected": exp})
                 else:
                     _, _, hit, u_ok, d_ok = r
                     entries.append({"result": r[0], "expected": exp,
-                                    "found": hit.to_dict(mask_secret=not show),
+                                    "found": found_dict(hit),
                                     "username_ok": u_ok, "destination_ok": d_ok})
-            entries.extend({"result": "EXTRA", "found": f.to_dict(mask_secret=not show)}
+            entries.extend({"result": "EXTRA", "found": found_dict(f)}
                            for f in extras)
             files.append({"file": fname, "results": entries})
         print(json.dumps({"files": files,
@@ -92,6 +108,7 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
     else:
         from rich import box
         from rich.table import Table
+        from rich.text import Text
 
         from . import ui
         STATUS_STYLE = {"OK": "bold green", "PARTIAL": "yellow", "MISS": "bold red", "EXTRA": "dim"}
@@ -102,22 +119,23 @@ def evaluate(scanner, corpus_dir, json_out=False, show=False):
         for fname, rows, extras in per_file:
             for r in rows:
                 if r[0] == "MISS":
-                    want = r[1]["password"] if r[1]["password"] is not None else f"login {r[1]['username']!r}"
+                    want = display(r[1]["password"]) if r[1]["password"] is not None else f"login {r[1]['username']!r}"
                     details = f"expected {want!r}"
                 else:
                     _, exp, hit, u_ok, d_ok = r
                     marks = []
-                    if not u_ok:
-                        marks.append(f"user: got {hit.username!r} want {exp['username']!r}")
-                    if not d_ok:
-                        marks.append(f"dest: got {hit.destination!r} want {exp['destination']!r}")
-                    details = "; ".join(marks) or repr(exp["password"])
-                t.add_row(fname, f"[{STATUS_STYLE[r[0]]}]{r[0]}[/]", details)
+                    for key, label, correct in (("username", "user", u_ok),
+                                                ("destination", "dest", d_ok)):
+                        if not correct:
+                            got = field(getattr(hit, key), hit.secret)
+                            want = field(exp[key], exp["password"])
+                            marks.append(f"{label}: got {got!r} want {want!r}")
+                    details = "; ".join(marks) or repr(display(exp["password"]))
+                t.add_row(Text(fname), f"[{STATUS_STYLE[r[0]]}]{r[0]}[/]", Text(details))
             for f in extras:
-                t.add_row(fname, "[dim]EXTRA[/]", f"{f.secret!r} (kind=password, not in ground truth)")
+                t.add_row(Text(fname), "[dim]EXTRA[/]", Text(f"{display(f.secret)!r} (kind=password, not in ground truth)"))
         ui.console.print(t)
 
-        ok = tot["fn"] == 0 and tot["extra"] == 0
         ui.console.print(
             f"\npasswords: [bold green]{tot['tp']} found[/] / "
             f"[{'bold green' if tot['fn'] == 0 else 'bold red'}]{tot['fn']} missed[/] / "
